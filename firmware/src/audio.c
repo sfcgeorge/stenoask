@@ -154,6 +154,11 @@ static void uac2_sof_cb(const struct device *dev, void *user_data)
 		}
 
 		(void)ring_buf_get(&audio_rb, tx_buf, bytes_to_send);
+
+		if (IS_ENABLED(CONFIG_STENOASK_PTT_MUTE) &&
+		    !stenoask_hid_is_ptt_pressed()) {
+			memset(tx_buf, 0, bytes_to_send);
+		}
 	}
 
 	ret = usbd_uac2_send(dev, MIC_IN_TERMINAL_ID, tx_buf, bytes_to_send);
