@@ -35,9 +35,11 @@ config STENOASK_PTT_MUTE
 config STENOASK_PTT_KEYCODE
 	hex "USB HID keycode sent when PTT button is pressed"
 	default 0x68
+	range 0x04 0x73
 	help
-	  USB HID Usage ID from the Keyboard/Keypad page (0x07).
-	  Default 0x68 corresponds to F13 (0x68-0x73 map to F13-F24).
+	  USB HID Usage ID from the Keyboard/Keypad page (0x07), restricted to
+	  non-modifier keys supported by the keyboard report descriptor
+	  (0x04-0x73; default 0x68 is F13, 0x68-0x73 map to F13-F24).
 
 endmenu
 

@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include <zephyr/device.h>
+#include <zephyr/drivers/gpio.h>
 #include <zephyr/input/input.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
@@ -70,10 +71,14 @@ enum kb_report_idx {
 };
 
 static const struct device *const hid_dev = DEVICE_DT_GET_ONE(zephyr_hid_device);
+static const struct gpio_dt_spec ptt_gpio = GPIO_DT_SPEC_GET(DT_NODELABEL(ptt_button), gpios);
 
 UDC_STATIC_BUF_DEFINE(kb_report, KB_REPORT_COUNT);
 static atomic_t ptt_pressed;
+static atomic_t ptt_release_seq;
 static atomic_t hid_ready;
+static atomic_t hid_in_flight;
+static atomic_t hid_report_dirty;
 static uint32_t kb_idle_duration;
 
 static void hid_report_work_handler(struct k_work *work)
@@ -84,6 +89,15 @@ static void hid_report_work_handler(struct k_work *work)
 		return;
 	}
 
+	if (!atomic_cas(&hid_in_flight, 0, 1)) {
+		return;
+	}
+
+	if (!atomic_cas(&hid_report_dirty, 1, 0)) {
+		atomic_set(&hid_in_flight, 0);
+		return;
+	}
+
 	memset(kb_report, 0, KB_REPORT_COUNT);
 	if (atomic_get(&ptt_pressed)) {
 		kb_report[KB_KEY_CODE1] = CONFIG_STENOASK_PTT_KEYCODE;
@@ -91,11 +105,19 @@ static void hid_report_work_handler(struct k_work *work)
 
 	int ret = hid_device_submit_report(hid_dev, KB_REPORT_COUNT, kb_report);
 	if (ret < 0) {
-		LOG_ERR("HID submit report failed (%d)", ret);
+		LOG_WRN("HID submit report deferred (%d)", ret);
+		atomic_set(&hid_report_dirty, 1);
+		atomic_set(&hid_in_flight, 0);
 	}
 }
 
 static K_WORK_DEFINE(hid_report_work, hid_report_work_handler);
+
+static void hid_schedule_report(void)
+{
+	atomic_set(&hid_report_dirty, 1);
+	k_work_submit(&hid_report_work);
+}
 
 static void ptt_input_cb(struct input_event *evt, void *user_data)
 {
@@ -107,9 +129,12 @@ static void ptt_input_cb(struct input_event *evt, void *user_data)
 
 	bool pressed = (evt->value != 0);
 
+	if (!pressed) {
+		atomic_inc(&ptt_release_seq);
+	}
 	atomic_set(&ptt_pressed, pressed ? 1 : 0);
 	stenoask_set_led_ptt(pressed);
-	k_work_submit(&hid_report_work);
+	hid_schedule_report();
 }
 
 INPUT_CALLBACK_DEFINE(DEVICE_DT_GET(DT_NODELABEL(ptt_keys)), ptt_input_cb, NULL);
@@ -118,6 +143,27 @@ static void hid_iface_ready(const struct device *dev, const bool ready)
 {
 	LOG_INF("HID device %s %s", dev->name, ready ? "ready" : "not ready");
 	atomic_set(&hid_ready, ready ? 1 : 0);
+
+	if (ready) {
+		atomic_set(&hid_in_flight, 0);
+		if (atomic_get(&ptt_pressed) || atomic_get(&hid_report_dirty)) {
+			hid_schedule_report();
+		}
+	} else {
+		atomic_set(&hid_in_flight, 0);
+	}
+}
+
+static void hid_input_report_done(const struct device *dev,
+				  const uint8_t *const report)
+{
+	ARG_UNUSED(dev);
+	ARG_UNUSED(report);
+
+	atomic_set(&hid_in_flight, 0);
+	if (atomic_get(&hid_report_dirty)) {
+		k_work_submit(&hid_report_work);
+	}
 }
 
 static int hid_get_report(const struct device *dev, const uint8_t type,
@@ -154,16 +200,37 @@ static uint32_t hid_get_idle(const struct device *dev, const uint8_t id)
 	return kb_idle_duration;
 }
 
+static void hid_set_protocol(const struct device *dev, const uint8_t proto)
+{
+	ARG_UNUSED(dev);
+	LOG_INF("HID protocol set to %s",
+		proto == 0U ? "Boot" : "Report");
+}
+
 static struct hid_device_ops hid_kbd_ops = {
 	.iface_ready = hid_iface_ready,
+	.input_report_done = hid_input_report_done,
 	.get_report = hid_get_report,
 	.set_idle = hid_set_idle,
 	.get_idle = hid_get_idle,
+	.set_protocol = hid_set_protocol,
 };
 
 bool stenoask_hid_is_ptt_pressed(void)
 {
 	return atomic_get(&ptt_pressed) != 0;
+}
+
+uint32_t stenoask_hid_ptt_release_seq(void)
+{
+	return (uint32_t)atomic_get(&ptt_release_seq);
+}
+
+void stenoask_hid_on_usb_resume(void)
+{
+	if (atomic_get(&hid_report_dirty)) {
+		k_work_submit(&hid_report_work);
+	}
 }
 
 int stenoask_hid_init(void)
@@ -173,6 +240,17 @@ int stenoask_hid_init(void)
 	if (!device_is_ready(hid_dev)) {
 		LOG_ERR("HID device not ready");
 		return -ENODEV;
+	}
+
+	/* Sample initial PTT pin level in case the button is held at boot. */
+	if (gpio_is_ready_dt(&ptt_gpio)) {
+		int level = gpio_pin_get_dt(&ptt_gpio);
+
+		if (level > 0) {
+			atomic_set(&ptt_pressed, 1);
+			atomic_set(&hid_report_dirty, 1);
+			stenoask_set_led_ptt(true);
+		}
 	}
 
 	ret = hid_device_register(hid_dev,

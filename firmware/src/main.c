@@ -84,6 +84,7 @@ static void usbd_msg_cb(struct usbd_context *const ctx,
 		break;
 	case USBD_MSG_RESUME:
 		stenoask_set_led_usb(true);
+		stenoask_hid_on_usb_resume();
 		break;
 	case USBD_MSG_VBUS_READY:
 		if (usbd_can_detect_vbus(ctx) && usbd_enable(ctx) != 0) {

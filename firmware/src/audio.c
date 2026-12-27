@@ -60,6 +60,7 @@ static const struct device *const dmic_dev = DEVICE_DT_GET(DT_ALIAS(dmic0));
 static const struct device *const uac2_dev = DEVICE_DT_GET(DT_NODELABEL(uac2_mic));
 
 static atomic_t mic_streaming;
+static atomic_t stream_gen;
 static atomic_t rb_primed;
 static K_SEM_DEFINE(mic_state_sem, 0, 1);
 
@@ -76,6 +77,8 @@ static void uac2_terminal_update_cb(const struct device *dev, uint8_t terminal,
 	}
 
 	LOG_INF("UAC2 microphone stream %s", enabled ? "enabled" : "disabled");
+	atomic_set(&rb_primed, 0);
+	atomic_inc(&stream_gen);
 	atomic_set(&mic_streaming, enabled ? 1 : 0);
 	stenoask_set_led_streaming(enabled);
 	k_sem_give(&mic_state_sem);
@@ -149,8 +152,19 @@ static void audio_capture_thread(void *p1, void *p2, void *p3)
 			continue;
 		}
 
+		uint32_t gen = (uint32_t)atomic_get(&stream_gen);
+		bool prev_block_pressed = stenoask_hid_is_ptt_pressed();
+		uint32_t prev_release_seq = stenoask_hid_ptt_release_seq();
+
+		/* Ensure any in-flight SOF consumer has seen rb_primed == 0. */
 		atomic_set(&rb_primed, 0);
+		k_msleep(2);
 		ring_buf_reset(&audio_rb);
+
+		if (!atomic_get(&mic_streaming) ||
+		    (uint32_t)atomic_get(&stream_gen) != gen) {
+			continue;
+		}
 
 		int ret = dmic_trigger(dmic_dev, DMIC_TRIGGER_START);
 		if (ret < 0) {
@@ -159,22 +173,35 @@ static void audio_capture_thread(void *p1, void *p2, void *p3)
 			continue;
 		}
 
-		while (atomic_get(&mic_streaming)) {
+		while (atomic_get(&mic_streaming) &&
+		       (uint32_t)atomic_get(&stream_gen) == gen) {
 			void *buf;
 			size_t size;
 
 			ret = dmic_read(dmic_dev, 0, &buf, &size, 100);
-			if (ret == -EAGAIN || ret == -ETIMEDOUT) {
-				continue;
-			}
 			if (ret < 0) {
-				LOG_ERR("DMIC read failed (%d)", ret);
+				if (atomic_get(&mic_streaming) &&
+				    (uint32_t)atomic_get(&stream_gen) == gen) {
+					LOG_WRN("DMIC read stalled/failed (%d), restarting",
+						ret);
+				}
 				break;
 			}
 
-			if (IS_ENABLED(CONFIG_STENOASK_PTT_MUTE) &&
-			    !stenoask_hid_is_ptt_pressed()) {
-				memset(buf, 0, size);
+			if (IS_ENABLED(CONFIG_STENOASK_PTT_MUTE)) {
+				bool pressed = stenoask_hid_is_ptt_pressed();
+				uint32_t rel_seq = stenoask_hid_ptt_release_seq();
+
+				/*
+				 * Zero the block unless PTT was continuously held
+				 * across the entire DMA capture window.
+				 */
+				if (!pressed || !prev_block_pressed ||
+				    rel_seq != prev_release_seq) {
+					memset(buf, 0, size);
+				}
+				prev_block_pressed = pressed;
+				prev_release_seq = rel_seq;
 			}
 
 			if (ring_buf_space_get(&audio_rb) >= size) {
@@ -184,11 +211,13 @@ static void audio_capture_thread(void *p1, void *p2, void *p3)
 			k_mem_slab_free(&dmic_mem_slab, buf);
 
 			if (!atomic_get(&rb_primed) &&
+			    (uint32_t)atomic_get(&stream_gen) == gen &&
 			    ring_buf_size_get(&audio_rb) >= AUDIO_RB_TARGET_BYTES) {
 				atomic_set(&rb_primed, 1);
 			}
 		}
 
+		atomic_set(&rb_primed, 0);
 		(void)dmic_trigger(dmic_dev, DMIC_TRIGGER_STOP);
 
 		/* Drain any blocks still queued in the DMIC driver. */
@@ -202,7 +231,6 @@ static void audio_capture_thread(void *p1, void *p2, void *p3)
 			k_mem_slab_free(&dmic_mem_slab, buf);
 		}
 
-		atomic_set(&rb_primed, 0);
 		k_msleep(2);
 		ring_buf_reset(&audio_rb);
 	}
