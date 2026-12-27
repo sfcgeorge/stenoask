@@ -185,6 +185,34 @@ static int hid_get_report(const struct device *dev, const uint8_t type,
 	return KB_REPORT_COUNT;
 }
 
+static int hid_verify_set_report(const struct device *dev, const uint8_t type,
+				 const uint8_t id, const uint16_t len)
+{
+	ARG_UNUSED(dev);
+
+	if (type != HID_REPORT_TYPE_OUTPUT || id != 0U || len != 1U) {
+		return -ENOTSUP;
+	}
+
+	return 0;
+}
+
+static int hid_set_report(const struct device *dev, const uint8_t type,
+			  const uint8_t id, const uint16_t len,
+			  const uint8_t *const buf)
+{
+	ARG_UNUSED(dev);
+	ARG_UNUSED(id);
+	ARG_UNUSED(len);
+	ARG_UNUSED(buf);
+
+	if (type != HID_REPORT_TYPE_OUTPUT) {
+		return -ENOTSUP;
+	}
+
+	return 0;
+}
+
 static void hid_set_idle(const struct device *dev, const uint8_t id,
 			 const uint32_t duration)
 {
@@ -211,6 +239,8 @@ static struct hid_device_ops hid_kbd_ops = {
 	.iface_ready = hid_iface_ready,
 	.input_report_done = hid_input_report_done,
 	.get_report = hid_get_report,
+	.verify_set_report = hid_verify_set_report,
+	.set_report = hid_set_report,
 	.set_idle = hid_set_idle,
 	.get_idle = hid_get_idle,
 	.set_protocol = hid_set_protocol,

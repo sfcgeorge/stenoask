@@ -42,11 +42,15 @@ LOG_MODULE_REGISTER(stenoask_audio, LOG_LEVEL_INF);
 
 #define USB_TX_SLAB_BLOCKS  6U
 
-/* Ring buffer watermarks for proportional rate matching (~4 ms target latency). */
+/*
+ * Ring buffer watermarks for proportional rate matching (~6 ms target latency).
+ * Deadband (HIGH - LOW = 128 B) is 2x DMIC_BLOCK_BYTES so normal 2 ms DMA
+ * bursts do not cause +/-1 sample oscillation.
+ */
 #define AUDIO_RB_SIZE         1024U
-#define AUDIO_RB_TARGET_BYTES (4U * USB_NOMINAL_BYTES)
-#define AUDIO_RB_HIGH_BYTES   (5U * USB_NOMINAL_BYTES)
-#define AUDIO_RB_LOW_BYTES    (3U * USB_NOMINAL_BYTES)
+#define AUDIO_RB_TARGET_BYTES (6U * USB_NOMINAL_BYTES)
+#define AUDIO_RB_HIGH_BYTES   (8U * USB_NOMINAL_BYTES)
+#define AUDIO_RB_LOW_BYTES    (4U * USB_NOMINAL_BYTES)
 
 K_MEM_SLAB_DEFINE_STATIC(dmic_mem_slab, DMIC_BLOCK_BYTES, DMIC_BLOCK_COUNT, 4);
 K_MEM_SLAB_DEFINE_STATIC(usb_tx_slab,
@@ -60,9 +64,33 @@ static const struct device *const dmic_dev = DEVICE_DT_GET(DT_ALIAS(dmic0));
 static const struct device *const uac2_dev = DEVICE_DT_GET(DT_NODELABEL(uac2_mic));
 
 static atomic_t mic_streaming;
+static atomic_t usb_suspended;
 static atomic_t stream_gen;
 static atomic_t rb_primed;
 static K_SEM_DEFINE(mic_state_sem, 0, 1);
+
+static inline bool audio_should_capture(void)
+{
+	return atomic_get(&mic_streaming) && !atomic_get(&usb_suspended);
+}
+
+void stenoask_audio_on_usb_suspend(void)
+{
+	atomic_set(&usb_suspended, 1);
+	atomic_set(&rb_primed, 0);
+	atomic_inc(&stream_gen);
+	stenoask_set_led_streaming(false);
+	k_sem_give(&mic_state_sem);
+}
+
+void stenoask_audio_on_usb_resume(void)
+{
+	atomic_set(&usb_suspended, 0);
+	atomic_set(&rb_primed, 0);
+	atomic_inc(&stream_gen);
+	stenoask_set_led_streaming(atomic_get(&mic_streaming) != 0);
+	k_sem_give(&mic_state_sem);
+}
 
 static void uac2_terminal_update_cb(const struct device *dev, uint8_t terminal,
 				    bool enabled, bool microframes,
@@ -80,7 +108,7 @@ static void uac2_terminal_update_cb(const struct device *dev, uint8_t terminal,
 	atomic_set(&rb_primed, 0);
 	atomic_inc(&stream_gen);
 	atomic_set(&mic_streaming, enabled ? 1 : 0);
-	stenoask_set_led_streaming(enabled);
+	stenoask_set_led_streaming(enabled && !atomic_get(&usb_suspended));
 	k_sem_give(&mic_state_sem);
 }
 
@@ -103,7 +131,7 @@ static void uac2_sof_cb(const struct device *dev, void *user_data)
 	uint16_t bytes_to_send;
 	int ret;
 
-	if (!atomic_get(&mic_streaming)) {
+	if (!audio_should_capture()) {
 		return;
 	}
 
@@ -147,7 +175,7 @@ static void audio_capture_thread(void *p1, void *p2, void *p3)
 	ARG_UNUSED(p3);
 
 	while (true) {
-		if (!atomic_get(&mic_streaming)) {
+		if (!audio_should_capture()) {
 			k_sem_take(&mic_state_sem, K_FOREVER);
 			continue;
 		}
@@ -161,7 +189,7 @@ static void audio_capture_thread(void *p1, void *p2, void *p3)
 		k_msleep(2);
 		ring_buf_reset(&audio_rb);
 
-		if (!atomic_get(&mic_streaming) ||
+		if (!audio_should_capture() ||
 		    (uint32_t)atomic_get(&stream_gen) != gen) {
 			continue;
 		}
@@ -173,18 +201,28 @@ static void audio_capture_thread(void *p1, void *p2, void *p3)
 			continue;
 		}
 
-		while (atomic_get(&mic_streaming) &&
-		       (uint32_t)atomic_get(&stream_gen) == gen) {
+		/*
+		 * Always complete at least one dmic_read() before stopping so
+		 * nrfx_pdm reaches RUNNING (stopping during STARTING skips
+		 * EVENTS_STOPPED and leaves dmic_nrfx_pdm wedged).
+		 */
+		do {
 			void *buf;
 			size_t size;
 
 			ret = dmic_read(dmic_dev, 0, &buf, &size, 100);
 			if (ret < 0) {
-				if (atomic_get(&mic_streaming) &&
+				if (audio_should_capture() &&
 				    (uint32_t)atomic_get(&stream_gen) == gen) {
 					LOG_WRN("DMIC read stalled/failed (%d), restarting",
 						ret);
 				}
+				break;
+			}
+
+			if (!audio_should_capture() ||
+			    (uint32_t)atomic_get(&stream_gen) != gen) {
+				k_mem_slab_free(&dmic_mem_slab, buf);
 				break;
 			}
 
@@ -215,12 +253,15 @@ static void audio_capture_thread(void *p1, void *p2, void *p3)
 			    ring_buf_size_get(&audio_rb) >= AUDIO_RB_TARGET_BYTES) {
 				atomic_set(&rb_primed, 1);
 			}
-		}
+		} while (audio_should_capture() &&
+			 (uint32_t)atomic_get(&stream_gen) == gen);
 
 		atomic_set(&rb_primed, 0);
 		(void)dmic_trigger(dmic_dev, DMIC_TRIGGER_STOP);
 
-		/* Drain any blocks still queued in the DMIC driver. */
+		/* Wait for NRF_PDM_EVENT_STOPPED before draining queued blocks. */
+		k_msleep(10);
+
 		while (true) {
 			void *buf;
 			size_t size;
@@ -231,7 +272,6 @@ static void audio_capture_thread(void *p1, void *p2, void *p3)
 			k_mem_slab_free(&dmic_mem_slab, buf);
 		}
 
-		k_msleep(2);
 		ring_buf_reset(&audio_rb);
 	}
 }

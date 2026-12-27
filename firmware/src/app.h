@@ -9,6 +9,8 @@
 #include <stdint.h>
 
 int stenoask_audio_init(void);
+void stenoask_audio_on_usb_suspend(void);
+void stenoask_audio_on_usb_resume(void);
 int stenoask_hid_init(void);
 bool stenoask_hid_is_ptt_pressed(void);
 uint32_t stenoask_hid_ptt_release_seq(void);

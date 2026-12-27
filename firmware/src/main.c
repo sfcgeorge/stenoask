@@ -79,11 +79,16 @@ static void usbd_msg_cb(struct usbd_context *const ctx,
 		stenoask_set_led_usb(msg->status != 0);
 		break;
 	case USBD_MSG_RESET:
+		stenoask_set_led_usb(false);
+		stenoask_audio_on_usb_resume();
+		break;
 	case USBD_MSG_SUSPEND:
 		stenoask_set_led_usb(false);
+		stenoask_audio_on_usb_suspend();
 		break;
 	case USBD_MSG_RESUME:
 		stenoask_set_led_usb(true);
+		stenoask_audio_on_usb_resume();
 		stenoask_hid_on_usb_resume();
 		break;
 	case USBD_MSG_VBUS_READY:
