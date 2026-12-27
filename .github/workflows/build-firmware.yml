@@ -1,0 +1,123 @@
+name: Build Firmware
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "firmware/**"
+      - ".github/workflows/build-firmware.yml"
+  pull_request:
+    paths:
+      - "firmware/**"
+      - ".github/workflows/build-firmware.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      ZEPHYR_TOOLCHAIN_VARIANT: zephyr
+      ZEPHYR_SDK_INSTALL_DIR: /tmp/zephyr-sdk
+      VENV_DIR: /tmp/zephyr-venv
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          path: workspace/stenoask
+
+      - name: Install host build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            device-tree-compiler \
+            ninja-build \
+            ccache
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Cache west workspace
+        id: cache-west
+        uses: actions/cache@v6
+        with:
+          path: |
+            workspace/.west
+            workspace/zephyr
+            workspace/modules
+          key: west-v1-${{ hashFiles('workspace/stenoask/firmware/west.yml') }}
+
+      - name: Cache Python venv
+        id: cache-venv
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.VENV_DIR }}
+          key: venv-v1-${{ hashFiles('workspace/stenoask/firmware/west.yml') }}
+
+      - name: Bootstrap west
+        if: steps.cache-venv.outputs.cache-hit != 'true'
+        run: |
+          python3 -m venv "$VENV_DIR"
+          "$VENV_DIR/bin/pip" install --upgrade pip west
+
+      - name: Fetch Zephyr and allowlisted modules
+        if: steps.cache-west.outputs.cache-hit != 'true'
+        working-directory: workspace
+        run: |
+          "$VENV_DIR/bin/west" init -l --mf firmware/west.yml stenoask
+          "$VENV_DIR/bin/west" update --narrow -o=--depth=1
+
+      - name: Install Zephyr Python requirements
+        if: steps.cache-venv.outputs.cache-hit != 'true'
+        run: |
+          "$VENV_DIR/bin/pip" install -r workspace/zephyr/scripts/requirements-base.txt
+
+      - name: Cache ARM Zephyr SDK
+        id: cache-sdk
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.ZEPHYR_SDK_INSTALL_DIR }}
+          key: sdk-v1-arm-${{ hashFiles('workspace/zephyr/SDK_VERSION') }}
+
+      - name: Install ARM-only Zephyr SDK
+        if: steps.cache-sdk.outputs.cache-hit != 'true'
+        working-directory: workspace
+        run: |
+          "$VENV_DIR/bin/west" sdk install \
+            -d "$ZEPHYR_SDK_INSTALL_DIR" \
+            -t arm-zephyr-eabi \
+            -H \
+            --personal-access-token "${{ secrets.GITHUB_TOKEN }}"
+
+      - name: Cache ccache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ccache
+          key: ccache-v1-${{ hashFiles('workspace/stenoask/firmware/west.yml') }}-${{ github.sha }}
+          restore-keys: |
+            ccache-v1-${{ hashFiles('workspace/stenoask/firmware/west.yml') }}-
+
+      - name: Build UF2 for XIAO nRF52840 Sense
+        working-directory: workspace
+        run: |
+          export PATH="$VENV_DIR/bin:$PATH"
+          west build -p always -b xiao_ble/nrf52840/sense stenoask/firmware
+          test -f build/zephyr/zephyr.uf2
+          cp build/zephyr/zephyr.uf2 stenomask-xiao-nrf52840-sense.uf2
+          ls -lh stenomask-xiao-nrf52840-sense.uf2
+
+      - name: Upload UF2 artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: stenomask-xiao-nrf52840-sense
+          path: workspace/stenomask-xiao-nrf52840-sense.uf2
+          if-no-files-found: error
