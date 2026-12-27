@@ -42,6 +42,7 @@ jobs:
             ccache
 
       - name: Set up Python
+        id: setup-python
         uses: actions/setup-python@v7
         with:
           python-version: "3.12"
@@ -61,7 +62,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ${{ env.VENV_DIR }}
-          key: venv-v1-${{ hashFiles('workspace/stenoask/firmware/west.yml') }}
+          key: venv-v1-${{ steps.setup-python.outputs.python-version }}-${{ hashFiles('workspace/stenoask/firmware/west.yml') }}
 
       - name: Bootstrap west
         if: steps.cache-venv.outputs.cache-hit != 'true'
@@ -121,3 +122,34 @@ jobs:
           name: stenomask-xiao-nrf52840-sense
           path: workspace/stenomask-xiao-nrf52840-sense.uf2
           if-no-files-found: error
+
+  release:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download UF2 artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: stenomask-xiao-nrf52840-sense
+
+      - name: Publish latest release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          UF2="stenomask-xiao-nrf52840-sense.uf2"
+          NOTES="Built from \`main\` (${GITHUB_SHA::7})."
+          if gh release view latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh api -X PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/latest" -f sha="$GITHUB_SHA" -F force=true
+            gh release upload latest "$UF2" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit latest --repo "$GITHUB_REPOSITORY" --notes "$NOTES"
+          else
+            gh release create latest "$UF2" \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "Latest (main)" \
+              --notes "$NOTES"
+          fi

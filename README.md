@@ -16,18 +16,12 @@ A DIY wired stenomask-style microphone built around the **Seeed Studio XIAO nRF5
 
 ### Building & Flashing (CI)
 
-Firmware is built automatically in GitHub Actions (`.github/workflows/build-firmware.yml`) and uploaded as `stenomask-xiao-nrf52840-sense.uf2` — no local Zephyr SDK install required.
+Merges to `main` automatically build `stenomask-xiao-nrf52840-sense.uf2` in GitHub Actions (`.github/workflows/build-firmware.yml`) and publish it to the [`latest` GitHub Release](https://github.com/sfcgeorge/stenoask/releases/latest) — no local Zephyr SDK install required.
 
-On macOS, double-tap the XIAO reset button so it mounts at `/Volumes/XIAO-SENSE`, then fetch and flash the latest build:
-
-```bash
-./scripts/fetch-uf2.sh
-```
-
-Or download manually via GitHub CLI:
+To flash on macOS, double-tap the XIAO reset button so it mounts at `/Volumes/XIAO-SENSE`, then download `stenomask-xiao-nrf52840-sense.uf2` from the latest release (or via CLI) and copy it onto the drive:
 
 ```bash
-gh run download --name stenomask-xiao-nrf52840-sense && cp stenomask-xiao-nrf52840-sense.uf2 /Volumes/XIAO-SENSE/
+gh release download latest -p '*.uf2' --clobber && cp stenomask-xiao-nrf52840-sense.uf2 /Volumes/XIAO-SENSE/
 ```
 
 ## Enclosure Notes
