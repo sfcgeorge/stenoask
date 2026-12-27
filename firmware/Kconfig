@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: Apache-2.0
+
+mainmenu "Stenoask Firmware Configuration"
+
+menu "Stenoask"
+
+config STENOASK_USB_VID
+	hex "USB Vendor ID"
+	default 0x2fe3
+	help
+	  USB Vendor ID for the composite UAC2 + HID device.
+
+config STENOASK_USB_PID
+	hex "USB Product ID"
+	default 0x0100
+	help
+	  USB Product ID for the composite UAC2 + HID device.
+
+config STENOASK_MIC_GAIN_DB
+	int "Onboard PDM microphone gain (dB)"
+	default 12
+	range -20 20
+	help
+	  Hardware gain applied by the nRF52840 PDM peripheral in dB
+	  (clamped to the hardware's -20 dB to +20 dB range in 0.5 dB steps).
+
+config STENOASK_PTT_MUTE
+	bool "Mute microphone digitally when PTT button is released"
+	default n
+	help
+	  When enabled, audio samples are zeroed unless the push-to-talk
+	  button is held. Disabled by default so the microphone is always
+	  live for testing without a button wired up.
+
+config STENOASK_PTT_KEYCODE
+	hex "USB HID keycode sent when PTT button is pressed"
+	default 0x68
+	help
+	  USB HID Usage ID from the Keyboard/Keypad page (0x07).
+	  Default 0x68 corresponds to F13 (0x68-0x73 map to F13-F24).
+
+endmenu
+
+source "Kconfig.zephyr"
