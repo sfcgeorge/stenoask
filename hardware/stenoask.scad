@@ -18,16 +18,20 @@ include <xiao_mount.scad>
 // 2D cross-section helper supporting uniform `inset` on -X, +X, -Y (with concentric `r - inset`
 // corner radii for true constant wall thickness around curves!) plus optional `extra_pos_y` inset
 // applied ONLY to the +Y electronics/USB wall.
-function stenoask_profile_2d(t, inset = 0, extra_pos_y = 0) =
+function stenoask_profile_2d(t, inset = 0, extra_pos_y = 0, n_segs = undef, uniform = false) =
     let(
         outer_sz = lerp(bot_size, top_size, t),
         sz       = [outer_sz.x - 2 * inset, outer_sz.y - 2 * inset - extra_pos_y],
         max_r    = min(sz.x, sz.y) / 2 - 0.5,
         // True concentric offset (`r - inset`) keeps rounded corners the exact same thickness as flat walls!
         rn       = [for (r = lerp(bot_rounding, top_rounding, t)) max(0.8, min(max_r, r - inset))],
-        n_segs   = $preview ? 96 : 200
+        segs     = is_undef(n_segs) ? ($preview ? 96 : 200) : n_segs,
+        raw_path = rect(sz, rounding = rn),
+        path     = uniform
+                     ? resample_path(raw_path, n = segs, closed = true)
+                     : subdivide_path(raw_path, n = segs)
     )
-    move([0, -extra_pos_y / 2], p = subdivide_path(rect(sz, rounding = rn), n = n_segs));
+    move([0, -extra_pos_y / 2], p = path);
 
 function stenoask_outer_vnf(slices = ($preview ? 24 : 36)) =
     let(
@@ -49,9 +53,18 @@ function stenoask_voice_cavity_vnf(slices = 20) =
                 z = lerp(maze_h, total_h + 0.2, u),
                 t = z / total_h,
                 floor_inset = (i == 0) ? 7.5 : (i == 1) ? 2.5 : 0,
-                base_2d = stenoask_profile_2d(t, inset = wall_t + floor_inset, extra_pos_y = mcu_wall_extra),
+                base_2d = stenoask_profile_2d(
+                    t,
+                    inset       = wall_t + floor_inset,
+                    extra_pos_y = mcu_wall_extra,
+                    n_segs      = enable_inner_facets ? inner_facet_segs : undef,
+                    uniform     = enable_inner_facets
+                ),
                 tex_2d = (!enable_inner_facets || i <= 1 || i >= slices - 1) ? base_2d :
-                    let(jit = rands(-inner_facet_amp, inner_facet_amp, len(base_2d), seed = 420 + i * 17))
+                    let(
+                        jit  = rands(-inner_facet_amp, inner_facet_amp, len(base_2d), seed = 420 + i * 17),
+                        nrms = path_normals(base_2d, closed = true)
+                    )
                     [for (k = [0 : len(base_2d) - 1])
                         let(
                             pt = base_2d[k],
@@ -60,7 +73,7 @@ function stenoask_voice_cavity_vnf(slices = 20) =
                             near_usb_col = (pt.y > 10 && abs(pt.x - xiao_center_x) < 12),
                             amp = near_usb_col ? 0 : jit[k]
                         )
-                        pt * (1 + amp / max(12, norm(pt)))
+                        pt + amp * nrms[k]
                     ]
             )
             path3d(tex_2d, z)

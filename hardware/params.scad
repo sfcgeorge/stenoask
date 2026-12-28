@@ -22,7 +22,8 @@ render_mode          = "auto";
 
 // Faceted interior acoustic diffusion walls
 enable_inner_facets  = true;
-inner_facet_amp      = 1.25; // Radial vertex jitter (+/- mm) for diffusing high-freq reflections
+inner_facet_amp      = 1.25; // Normal vertex jitter (+/- mm) for diffusing high-freq reflections
+inner_facet_segs     = 64;   // Uniformly resampled perimeter vertices (~3.1 mm wide facets around walls & corners)
 
 // --- Outer Shell ("Tapered Asymmetric Matchbox-to-Lozenge") ---
 total_h              = 93.0; // Total standing height (Z=0 flat bottom to Z=93 mouth rim)
@@ -37,13 +38,12 @@ bot_size             = [79.0, 50.0]; // Standing lozenge base (~15% gentle linea
 // Corner 0 (+X, +Y) is the ONE crisp aesthetic/asymmetric corner;
 // Corners 1, 2, 3 are generously rounded for a comfortable palm grip.
 top_rounding         = [2.5, 22.0, 22.0, 22.0];
-bot_rounding         = [2.2, 21.0, 21.0, 21.0];
+// Scale bottom corner radii proportionally with the bottom profile taper (min X/Y ratio).
+bot_rounding         = top_rounding * min(bot_size.x / top_size.x, bot_size.y / top_size.y);
 
 // --- Acoustic Breath-Exhaust Maze Parameters ---
 maze_tube_d          = 6.2;  // 4 channels (~130 mm^2 total breath area)
 plenum_d             = 12.6;
-sponge_recess_d      = 16.5; // Coin-sized coarse aquarium/filter sponge pocket on flat bottom
-sponge_recess_h      = 4.0;
 stub_tube_d          = 5.8;  // Upward quarter-wave ~3.1 kHz ear-sensitivity trap
 
 // --- Seeed Studio XIAO nRF52840 Sense & Bottom-Exit USB-C Tunnel ---

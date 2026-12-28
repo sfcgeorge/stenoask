@@ -95,15 +95,12 @@ module _plenums_geo() {
     // Vertical intake shaft from voice floor (Z = maze_h) down to branch hub (Z = 26.5)
     up(26.5)
         zcyl(h = (maze_h - 26.5) + 1.5, d1 = plenum_d, d2 = plenum_d + 3.0, anchor = BOTTOM, $fn = maze_fn + 8);
-    // Bottom recombination chamber + self-supporting 45-deg ceiling dome
-    up(sponge_recess_h - 0.2)
-        hull() {
-            zcyl(h = 6.0, d = plenum_d, anchor = BOTTOM, $fn = maze_fn + 8);
-            up(7.8) sphere(d = 3.0, $fn = 16);
-        }
-    // Visible exterior bottom coin-sponge recess uses full exterior $fa/$fs resolution!
+    // Bottom recombination chamber exiting straight out Z = 0 + self-supporting 45-deg ceiling dome
     down(0.5)
-        zcyl(h = sponge_recess_h + 0.5, d = sponge_recess_d, anchor = BOTTOM);
+        hull() {
+            zcyl(h = 10.3, d = plenum_d, anchor = BOTTOM, $fn = maze_fn + 8);
+            up(12.1) sphere(d = 3.0, $fn = 16);
+        }
 }
 
 module breath_maze_negative(colorize = false) {
