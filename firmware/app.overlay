@@ -1,0 +1,96 @@
+/*
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Devicetree overlay for Stenoask on Seeed Studio XIAO nRF52840 Sense:
+ *  - Onboard PDM microphone (MSM261D3526HICPM-C) powered at boot
+ *  - Composite USB device: UAC2 16 kHz / 16-bit mono mic + HID Keyboard
+ *  - Push-to-talk button on XIAO D0 (P0.02, active-low with internal pull-up)
+ */
+
+#include <zephyr/dt-bindings/gpio/gpio.h>
+#include <zephyr/dt-bindings/input/input-event-codes.h>
+#include <zephyr/dt-bindings/usb/audio.h>
+
+/ {
+	chosen {
+		zephyr,console = &uart0;
+	};
+
+	aliases {
+		dmic0 = &pdm0;
+	};
+
+	/* Power the onboard MSM261D3526HICPM-C PDM microphone at boot. */
+	msm261d3526hicpm-c-en {
+		regulator-boot-on;
+	};
+
+	/* Momentary PTT switch between XIAO D0 (P0.02) and GND. */
+	ptt_keys: gpio_keys {
+		compatible = "gpio-keys";
+		debounce-interval-ms = <15>;
+
+		ptt_button: ptt_button {
+			label = "Push-to-talk button";
+			gpios = <&xiao_d 0 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;
+			zephyr,code = <INPUT_KEY_0>;
+		};
+	};
+
+	/* USB Audio Class 2.0: 16 kHz, 16-bit mono asynchronous microphone. */
+	uac2_mic: usb_audio2 {
+		compatible = "zephyr,uac2";
+		status = "okay";
+		full-speed;
+		audio-function = <AUDIO_FUNCTION_MICROPHONE>;
+
+		uac_aclk: aclk {
+			compatible = "zephyr,uac2-clock-source";
+			clock-type = "internal-fixed";
+			frequency-control = "read-only";
+			sampling-frequencies = <16000>;
+		};
+
+		mic_input: microphone {
+			compatible = "zephyr,uac2-input-terminal";
+			clock-source = <&uac_aclk>;
+			terminal-type = <INPUT_TERMINAL_MICROPHONE>;
+			front-left;
+		};
+
+		in_terminal: in_terminal {
+			compatible = "zephyr,uac2-output-terminal";
+			data-source = <&mic_input>;
+			clock-source = <&uac_aclk>;
+			terminal-type = <USB_TERMINAL_STREAMING>;
+		};
+
+		as_iso_in: in_interface {
+			compatible = "zephyr,uac2-audio-streaming";
+			linked-terminal = <&in_terminal>;
+			subslot-size = <2>;
+			bit-resolution = <16>;
+		};
+	};
+
+	/* USB HID Keyboard for push-to-talk hotkey (F13 by default). */
+	hid_dev_0: hid_dev_0 {
+		compatible = "zephyr,hid-device";
+		label = "HID0";
+		protocol-code = "keyboard";
+		in-report-size = <8>;
+		in-polling-period-us = <10000>;
+	};
+};
+
+/* Use the 32 MHz crystal (HFXO) for stable PDM audio clocking. */
+&pdm0 {
+	status = "okay";
+	clock-source = "PCLK32M_HFXO";
+	queue-size = <8>;
+};
+
+/* Disable default board CDC ACM so USB exposes only UAC2 + HID. */
+&board_cdc_acm_uart {
+	status = "disabled";
+};
