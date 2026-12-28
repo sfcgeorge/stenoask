@@ -84,11 +84,12 @@ maze_ch3 = [
 
 maze_channels = [maze_ch0, maze_ch1, maze_ch2, maze_ch3];
 
-// Quarter-Wave Upward Blind Resonator Stub (~28 mm -> ~3.05 kHz ear-sensitivity notch)
+// Quarter-Wave Upward Blind Resonator Stub (~26 mm -> ~3.29 kHz ear-sensitivity notch)
+// Angled slightly steeper in +Z and shifted toward -Y right through the 3D sweet spot inside Green's C-loop!
 maze_qwave_stub = [
     [0, 0, 9.5],
-    [-14, -2.5, 16.5],
-    [-24, -1.5, 22.5]
+    [-11.5, -2.5, 18.2],
+    [-20.5, -4.8, 24.8]
 ];
 
 module _plenums_geo() {
