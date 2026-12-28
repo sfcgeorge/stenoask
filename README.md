@@ -27,16 +27,30 @@ gh release download latest -p '*.uf2' --clobber && cp stenoask-xiao-nrf52840-sen
 ## Enclosure Notes
 
 - **Body & Weight Budget:** Standard PETG (avoiding fiber-filled filaments near the mouth/face). Prioritize **perimeters over infill** (`4–5 perimeters` / `~1.6–2.0 mm` inner & outer skins with modest `15–20%` gyroid infill, using slicer modifiers as needed) to maximize airtightness and shell bending stiffness while keeping handheld weight light (`<200 g`).
-- **Shape & Interior:** Single-piece, foam-free, washable shell — rounded oblong with one flat side, tapering down like a reverse megaphone, with BOSL2 random-faceted / textured interior chamber walls to diffuse high-frequency reflections without wet internal foam liners.
-- **Breath Exhaust Maze:** Modeled-in self-supporting (`≥45°` teardrop roofs) multi-channel labyrinth in the tapered lower section, splitting breath flow across staggered-length narrow channels and recombining at a bottom exit (Herschel-Quincke destructive phase cancellation + gravity condensation drain, with an optional coarse filter sponge plug at the exit).
+- **Shape & Interior:** Single-piece, foam-free, washable shell — matchbox/soap-bar oblong proportions with flat ends (standing base at the bottom, sculpted mouthpiece at the top), 3 generously rounded grip corners, 1 crisp aesthetic/asymmetric corner, and a gentle `~15%` taper (`~92 × 60 mm` top to `~79 × 50 mm` lozenge base). Interior chamber walls use BOSL2 random-faceted texturing to diffuse high-frequency reflections without wet internal foam liners.
+- **Breath Exhaust Maze:** Modeled-in self-supporting (`≥45°` teardrop roofs), 100% downhill self-draining **4-channel broadband labyrinth** (`4× Ø6.2 mm` tubes, `~121 mm²` total cross-section) in the lower `~34 mm` base:
+  - Non-integer staggered channel lengths (`~44 / 64 / 98 / 135 mm`) recombining into a single bottom plenum create **6 overlapping Herschel-Quincke destructive-interference pairs** (`~1.88 kHz – 8.5 kHz` with no uncancelled harmonic pass-bands).
+  - Reactive **expansion muffler bellies** on the two shorter arms block high-frequency line-of-sight bypass, paired with an upward-sloped **quarter-wave blind resonator stub** (`~3.0 kHz` ear-sensitivity notch) and a recessed coarse filter-sponge disc pocket at the flat standing base (for stick-on feet or an absorbent foam desk coaster).
 - **Mouthpiece seal:** Removable/washable soft face seal (e.g. coated/washable TPU or silicone cushion, ideally shaped from a face scan).
-- **Mic placement & Moisture isolation:** XIAO recessed into an external **dry pocket** on the flat side wall under a solid, screw-fastened flush hatch (`M2.5` or `M3` heat-set inserts), with the USB-C cable exiting cleanly out the bottom of the hatch. Sound enters from the voice chamber through a small `~2–3 mm` off-axis port sealed with an **ePTFE hydrophobic acoustic vent sticker** and an optional **2–3 mm EVA craft-foam ring gasket** around the MEMS mic.
+- **Mic placement, Moisture isolation & Bottom USB-C Exit:** XIAO recessed into an external **dry pocket** on the flat side wall under a **100% solid, screw-fastened flush hatch** (`M2.5` or `M3` heat-set inserts, zero cable cutouts on the side wall), with an internal `12.6 × 6.8 mm` vertical pass-through tunnel routing the USB-C plug and flexible silicone cable straight out the **flat bottom (`Z = 0`)**. Sound enters from the voice chamber through a small `~2.6 mm` off-axis port sealed with an **ePTFE hydrophobic acoustic vent sticker** and an optional **2–3 mm EVA craft-foam ring gasket** seated in a stepped cup around the MEMS mic.
 - **Cable:** Flexible silicone USB-C cable to reduce wire/handling noise.
 
-## Planned Structure
+## Project Structure
 
-- `firmware/` — XIAO nRF52840 Sense firmware (composite USB Audio + HID Keyboard).
-- `hardware/` — 3D-printable enclosure CAD/STLs and wiring notes.
+- `firmware/` — Zephyr RTOS firmware for XIAO nRF52840 Sense (composite USB Audio + HID Keyboard).
+- `hardware/` — Parametric **OpenSCAD + BOSL2** enclosure CAD:
+  - `hardware/stenoask.scad` — Main assembly: **F5 Preview** shows translucent X-ray shell + colored maze + XIAO MCU; **F6 Render** automatically switches to `$fa = 1, $fs = 1`, subtracts the maze/cavity, hides the MCU, and outputs the solid body + non-touching hatch lid ready to "Split to Objects" in your slicer.
+  - `hardware/params.scad` — Central dimensions, tolerances, inner facet toggle, and `M2.5` / `M3` heat-set insert presets.
+  - `hardware/breath_maze.scad` — Self-supporting `45°` teardrop-roofed 4-channel broadband labyrinth, expansion bellies, and quarter-wave stub.
+  - `hardware/xiao_mount.scad` — External dry pocket, ePTFE/foam-gasket mic port, heat-set insert bosses, and flush screw-on hatch lid.
+  - `hardware/mockups/` — Early acoustic labyrinth geometry explorations.
+
+### Exporting Printable STL
+
+```bash
+openscad --backend=Manifold -o hardware/stenoask.stl hardware/stenoask.scad
+```
+*(Outputs 2 disconnected watertight shells—main body and hatch cover—ready to **Split to Objects** in PrusaSlicer / Bambu Studio / OrcaSlicer.)*
 
 ## Hardware
 

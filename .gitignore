@@ -1,3 +1,7 @@
 build/
 *.uf2
 .DS_Store
+**/renders/
+hardware/*.stl
+hardware/*.3mf
+

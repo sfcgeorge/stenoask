@@ -18,7 +18,7 @@ config STENOASK_USB_PID
 
 config STENOASK_MIC_GAIN_DB
 	int "Onboard PDM microphone gain (dB)"
-	default 12
+	default 0
 	range -20 20
 	help
 	  Hardware gain applied by the nRF52840 PDM peripheral in dB
