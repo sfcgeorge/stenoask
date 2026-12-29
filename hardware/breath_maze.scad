@@ -84,11 +84,19 @@ maze_ch3 = [
 
 maze_channels = [maze_ch0, maze_ch1, maze_ch2, maze_ch3];
 
-// Quarter-Wave Upward Blind Resonator Stub (~28 mm -> ~3.05 kHz ear-sensitivity notch)
+// Quarter-Wave Upward Blind Resonator Stub (~26.0 mm -> ~3.30 kHz ear-sensitivity notch)
+// Rises steeply out of the bottom plenum into the central void before extending into Green's C-loop,
+// keeping >= 2.8 mm solid wall clearance to all channels and the top plenum everywhere outside the junction.
 maze_qwave_stub = [
     [0, 0, 9.5],
-    [-14, -2.5, 16.5],
-    [-24, -1.5, 22.5]
+    [2.0, 0.0, 17.5],
+    [-15.0, -4.0, 20.5]
+];
+
+// Expansion bellies: [channel_idx, pos, d, len_scale, rot_vec]
+maze_expansion_bellies = [
+    [0, [0.5, -15.5, 17.8], 10.8, 1.35, [0, -42, 0]],
+    [1, [-8.8, 15.8, 22.8], 10.4, 1.35, [0,  72, 0]]
 ];
 
 module _plenums_geo() {
@@ -103,6 +111,14 @@ module _plenums_geo() {
         }
 }
 
+module _channel_with_bellies(i) {
+    teardrop_rod_path(maze_channels[i], d = maze_tube_d);
+    for (b = maze_expansion_bellies)
+        if (b[0] == i)
+            translate(b[1])
+                teardrop_expansion_belly(d = b[2], len_scale = b[3], rot_vec = b[4]);
+}
+
 module breath_maze_negative(colorize = false) {
     palette = ["#ff595e", "#ffca3a", "#8ac926", "#1982c4"];
 
@@ -110,21 +126,8 @@ module breath_maze_negative(colorize = false) {
     else _plenums_geo();
 
     for (i = [0 : 3]) {
-        if (colorize) {
-            color(palette[i]) {
-                teardrop_rod_path(maze_channels[i], d = maze_tube_d);
-                if (i == 0)
-                    translate([0.5, -15.5, 17.8]) teardrop_expansion_belly(d = 10.8, rot_vec = [0, -42, 0]);
-                if (i == 1)
-                    translate([-8.8, 15.8, 20.8]) teardrop_expansion_belly(d = 10.4, rot_vec = [0, 72, 0]);
-            }
-        } else {
-            teardrop_rod_path(maze_channels[i], d = maze_tube_d);
-            if (i == 0)
-                translate([0.5, -15.5, 17.8]) teardrop_expansion_belly(d = 10.8, rot_vec = [0, -42, 0]);
-            if (i == 1)
-                translate([-8.8, 15.8, 20.8]) teardrop_expansion_belly(d = 10.4, rot_vec = [0, 72, 0]);
-        }
+        if (colorize) color(palette[i]) _channel_with_bellies(i);
+        else _channel_with_bellies(i);
     }
 
     if (colorize) color("#9b5de5") teardrop_rod_path(maze_qwave_stub, d = stub_tube_d);

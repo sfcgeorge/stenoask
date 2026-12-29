@@ -43,18 +43,21 @@ gh release download latest -p '*.uf2' --clobber && cp stenoask-xiao-nrf52840-sen
   - `hardware/params.scad` — Central dimensions, tolerances, inner facet toggle, and `M2.5` / `M3` heat-set insert presets.
   - `hardware/breath_maze.scad` — Self-supporting `45°` teardrop-roofed 4-channel broadband labyrinth, expansion bellies, and quarter-wave stub.
   - `hardware/xiao_mount.scad` — External dry pocket, ePTFE/foam-gasket mic port, heat-set insert bosses, and flush screw-on hatch lid.
+  - `hardware/tests/check_maze.py` — Automated geometric, acoustic tuning, wall-clearance, and Manifold binary-STL mesh verification suite (runs in CI via `.github/workflows/check-hardware.yml`).
   - `hardware/mockups/` — Early acoustic labyrinth geometry explorations.
 
-### Exporting Printable STL
+### Exporting & Verifying Printable STL
 
 ```bash
+python3 hardware/tests/check_maze.py
+
 # Left-handed (default)
 openscad --backend=Manifold --export-format=binstl -D 'handedness="left"' -o hardware/stenoask-left.stl hardware/stenoask.scad
 
 # Right-handed (mirrored)
 openscad --backend=Manifold --export-format=binstl -D 'handedness="right"' -o hardware/stenoask-right.stl hardware/stenoask.scad
 ```
-*(Outputs 2 disconnected watertight shells—main body and hatch cover—ready to **Split to Objects** in PrusaSlicer / Bambu Studio / OrcaSlicer. Changes under `hardware/` also build both binary STLs automatically via `.github/workflows/build-hardware.yml`.)*
+*(Outputs 2 disconnected watertight shells — main body and hatch cover — ready to **Split to Objects** in PrusaSlicer / Bambu Studio / OrcaSlicer. Changes under `hardware/` also build both binary STLs automatically via `.github/workflows/build-hardware.yml`.)*
 
 ## Hardware
 
