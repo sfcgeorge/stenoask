@@ -96,7 +96,7 @@ maze_qwave_stub = [
 // Expansion bellies: [channel_idx, pos, d, len_scale, rot_vec]
 maze_expansion_bellies = [
     [0, [0.5, -15.5, 17.8], 10.8, 1.35, [0, -42, 0]],
-    [1, [-8.8, 15.8, 20.8], 10.4, 1.35, [0,  72, 0]]
+    [1, [-8.8, 15.8, 22.8], 10.4, 1.35, [0,  72, 0]]
 ];
 
 module _plenums_geo() {

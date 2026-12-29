@@ -418,25 +418,52 @@ def dist_to_top_plenum(p: list[float], plenum_d: float, maze_h: float) -> float:
 
 
 def dist_to_bot_plenum(p: list[float], plenum_d: float) -> float:
-    """3D Euclidean distance from point `p` to `_plenums_geo()` bottom recombination dome (0 if inside)."""
+    """
+    Exact 3D Euclidean distance from point `p` to `_plenums_geo()` bottom recombination dome:
+      down(0.5) hull() {
+          zcyl(h = 10.3, d = plenum_d, anchor = BOTTOM);
+          up(12.1) sphere(d = 3.0);
+      }
+    Axisymmetric cross-section in (r, z): cylinder z in [-0.5, 9.8], r <= R = plenum_d / 2,
+    convex-hulled with sphere centered at (0, 11.6) of radius r_s = 1.5.
+    """
     r_xy = math.hypot(p[0], p[1])
     z = p[2]
     r0 = plenum_d / 2.0
-    if z <= 9.8:
-        return math.hypot(max(0.0, r_xy - r0), max(0.0, -0.5 - z))
-    if z <= 11.6:
-        t = (z - 9.8) / (11.6 - 9.8)
-        rc = r0 * (1.0 - t) + 1.5 * t
-        if r_xy <= rc:
+    z_cyl = 9.8
+    z_sph = 11.6
+    r_sph = 1.5
+
+    # Exact tangent point T = (tr, tz) from cylinder rim A = (r0, z_cyl) to upper sphere arc
+    dr_ca = r0
+    dz_ca = z_cyl - z_sph
+    dist_ca = math.hypot(dr_ca, dz_ca)
+    if dist_ca <= r_sph:
+        return max(0.0, math.hypot(r_xy, z - z_sph) - r_sph)
+    gamma = math.atan2(dz_ca, dr_ca) + math.acos(r_sph / dist_ca)
+    tr = r_sph * math.cos(gamma)
+    tz = z_sph + r_sph * math.sin(gamma)
+
+    # Inside check: below cylinder rim, inside tangent frustum, or inside top sphere
+    if -0.5 <= z <= z_cyl and r_xy <= r0:
+        return 0.0
+    if math.hypot(r_xy, z - z_sph) <= r_sph:
+        return 0.0
+    if z_cyl <= z <= tz:
+        # Outward normal of tangent segment A=(r0, z_cyl) -> T=(tr, tz) is (tz - z_cyl, r0 - tr)
+        nx = tz - z_cyl
+        nz = r0 - tr
+        if (r_xy - r0) * nx + (z - z_cyl) * nz <= 0.0:
             return 0.0
-    # Distance to frustum slant from (r0, 9.8) to (1.5, 11.6) or top cap sphere (0, 11.6, r=1.5)
-    ax, ay, bx, by = r0, 9.8, 1.5, 11.6
-    vx, vy = bx - ax, by - ay
-    wx, wy = r_xy - ax, z - ay
-    s = max(0.0, min(1.0, (wx * vx + wy * vy) / (vx * vx + vy * vy)))
-    d_cone = math.hypot(r_xy - (ax + s * vx), z - (ay + s * vy))
-    d_sph = max(0.0, math.hypot(r_xy, z - 11.6) - 1.5)
-    return min(d_cone, d_sph)
+
+    # Outside: minimum distance to cylinder body, tangent slant A->T, and top sphere
+    d_cyl = math.hypot(max(0.0, r_xy - r0), max(0.0, -0.5 - z, z - z_cyl))
+    vx, vz = tr - r0, tz - z_cyl
+    wx, wz = r_xy - r0, z - z_cyl
+    s = max(0.0, min(1.0, (wx * vx + wz * vz) / (vx * vx + vz * vz)))
+    d_tan = math.hypot(r_xy - (r0 + s * vx), z - (z_cyl + s * vz))
+    d_sph = max(0.0, math.hypot(r_xy, z - z_sph) - r_sph)
+    return min(d_cyl, d_tan, d_sph)
 
 
 def tube_intersects_top_plenum(p: list[float], r: float, plenum_d: float, maze_h: float) -> bool:
@@ -468,38 +495,184 @@ def point_in_teardrop_node(dx: float, dy: float, dz: float, r: float) -> bool:
     return r_xy <= rc + 1e-9
 
 
-def point_in_teardrop_segment(q: list[float], p0: list[float], p1: list[float], r: float) -> bool:
-    """True iff 3D point `q` lies inside `hull() { translate(p0) teardrop_node; translate(p1) teardrop_node; }`."""
-    vx, vy, vz = p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]
-    v2 = vx * vx + vy * vy + vz * vz
-    if v2 < 1e-9:
-        return point_in_teardrop_node(q[0] - p0[0], q[1] - p0[1], q[2] - p0[2], r)
-    # Closest point parameter u on segment, plus small +/- offset to account for asymmetric +Z roof
-    u0 = ((q[0] - p0[0]) * vx + (q[1] - p0[1]) * vy + (q[2] - p0[2]) * vz) / v2
-    for du in (0.0, -0.08, 0.08):
-        u = max(0.0, min(1.0, u0 + du))
-        cx = p0[0] + u * vx
-        cy = p0[1] + u * vy
-        cz = p0[2] + u * vz
-        if point_in_teardrop_node(q[0] - cx, q[1] - cy, q[2] - cz, r):
+def _quad_has_nonpos_in_interval(A: float, B: float, C: float, u_lo: float, u_hi: float) -> bool:
+    """True iff `A*u^2 + B*u + C <= 0` for some `u` in `[u_lo, u_hi] ∩ [0, 1]`."""
+    u_lo = max(0.0, u_lo)
+    u_hi = min(1.0, u_hi)
+    if u_lo > u_hi + 1e-12:
+        return False
+    if A * u_lo * u_lo + B * u_lo + C <= 1e-9:
+        return True
+    if A * u_hi * u_hi + B * u_hi + C <= 1e-9:
+        return True
+    if A > 1e-12:
+        u_star = -B / (2.0 * A)
+        if u_lo <= u_star <= u_hi and A * u_star * u_star + B * u_star + C <= 1e-9:
             return True
     return False
+
+
+def _linear_interval_in_01(a: float, b: float, lo: float, hi: float) -> tuple[float, float]:
+    """Return `[u_lo, u_hi] ⊆ [0, 1]` where `lo <= a + b*u <= hi` (empty if `u_lo > u_hi`)."""
+    if abs(b) < 1e-12:
+        return (0.0, 1.0) if (lo - 1e-9 <= a <= hi + 1e-9) else (1.0, 0.0)
+    u1 = (lo - a) / b
+    u2 = (hi - a) / b
+    if u1 > u2:
+        u1, u2 = u2, u1
+    return (max(0.0, u1), min(1.0, u2))
+
+
+def point_in_teardrop_segment(q: list[float], p0: list[float], p1: list[float], r: float) -> bool:
+    """
+    Exact analytical containment test for `hull() { translate(p0) teardrop_node; translate(p1) teardrop_node; }`.
+    Solves `q - (p0 + u*(p1 - p0)) in teardrop_node(2*r)` over the full interval `u in [0, 1]`
+    across all three piecewise regions (bottom hemisphere, middle cylinder, top frustum).
+    """
+    ax, ay, az = q[0] - p0[0], q[1] - p0[1], q[2] - p0[2]
+    bx, by, bz = -(p1[0] - p0[0]), -(p1[1] - p0[1]), -(p1[2] - p0[2])
+    if bx * bx + by * by + bz * bz < 1e-12:
+        return point_in_teardrop_node(ax, ay, az, r)
+
+    # 1. Bottom hemisphere: dz(u) in [-r, 0], dx^2 + dy^2 + dz^2 <= r^2
+    u_lo, u_hi = _linear_interval_in_01(az, bz, -r, 0.0)
+    A_xy = bx * bx + by * by
+    B_xy = 2.0 * (ax * bx + ay * by)
+    C_xy = ax * ax + ay * ay
+    if _quad_has_nonpos_in_interval(
+        A_xy + bz * bz, B_xy + 2.0 * az * bz, C_xy + az * az - r * r, u_lo, u_hi
+    ):
+        return True
+
+    # 2. Middle cylinder: dz(u) in [0, 0.4142*r], dx^2 + dy^2 <= r^2
+    u_lo, u_hi = _linear_interval_in_01(az, bz, 0.0, 0.4142 * r)
+    if _quad_has_nonpos_in_interval(A_xy, B_xy, C_xy - r * r, u_lo, u_hi):
+        return True
+
+    # 3. Top frustum: dz(u) in [0.4142*r, 1.4142*r], dx^2 + dy^2 <= rc(u)^2
+    u_lo, u_hi = _linear_interval_in_01(az, bz, 0.4142 * r, 1.4142 * r)
+    slope = (0.25 - r) / r
+    ra = r + slope * (az - 0.4142 * r)
+    rb = slope * bz
+    if _quad_has_nonpos_in_interval(
+        A_xy - rb * rb, B_xy - 2.0 * ra * rb, C_xy - ra * ra, u_lo, u_hi
+    ):
+        return True
+
+    return False
+
+
+def _dist_to_ellipse_2d(px: float, py: float, a: float, b: float) -> float:
+    """Exact Euclidean distance from `(px, py)` to the filled ellipse `(x/a)^2 + (y/b)^2 <= 1`."""
+    px, py = abs(px), abs(py)
+    if (px / a) ** 2 + (py / b) ** 2 <= 1.0 + 1e-12:
+        return 0.0
+    # Minimize squared distance to (a cos t, b sin t) over t in [0, pi/2] via golden-section search
+    lo, hi = 0.0, math.pi * 0.5
+    inv_phi = (math.sqrt(5.0) - 1.0) * 0.5
+    c = hi - inv_phi * (hi - lo)
+    d = lo + inv_phi * (hi - lo)
+
+    def f(t: float) -> float:
+        ex = a * math.cos(t) - px
+        ey = b * math.sin(t) - py
+        return ex * ex + ey * ey
+
+    fc, fd = f(c), f(d)
+    for _ in range(18):
+        if fc < fd:
+            hi, d, fd = d, c, fc
+            c = hi - inv_phi * (hi - lo)
+            fc = f(c)
+        else:
+            lo, c, fc = c, d, fd
+            d = lo + inv_phi * (hi - lo)
+            fd = f(d)
+    return math.sqrt(min(fc, fd))
 
 
 def point_in_belly(
     q: list[float], pos: list[float], d: float, len_scale: float, rot_mat: list[list[float]]
 ) -> bool:
-    """True iff 3D point `q` lies inside `teardrop_expansion_belly`."""
+    """
+    Exact containment test in the full convex hull of `teardrop_expansion_belly`:
+      hull() {
+          rotate(rot_vec) scale([1, 1, len_scale]) sphere(d = d);
+          up(d * 0.68) sphere(d = 1.6);
+      }
+    `x = q - pos` lies in `conv(E ∪ S)` iff `min_{lam in [0,1]} [dist(x - lam*c, (1-lam)*E) - lam*r_s] <= 0`.
+    """
     dx, dy, dz = q[0] - pos[0], q[1] - pos[1], q[2] - pos[2]
-    # Check top cap sphere
-    if dx * dx + dy * dy + (dz - d * 0.68) ** 2 <= 0.8 * 0.8 + 1e-9:
-        return True
-    # Check rotated ellipsoid: v = R^T * (q - pos)
-    vx = rot_mat[0][0] * dx + rot_mat[1][0] * dy + rot_mat[2][0] * dz
-    vy = rot_mat[0][1] * dx + rot_mat[1][1] * dy + rot_mat[2][1] * dz
-    vz = rot_mat[0][2] * dx + rot_mat[1][2] * dy + rot_mat[2][2] * dz
+    cz = d * 0.68
+    r_s = 0.8
     r = d / 2.0
-    return (vx / r) ** 2 + (vy / r) ** 2 + (vz / (r * len_scale)) ** 2 <= 1.0 + 1e-9
+    r_z = r * len_scale
+
+    # Fast check: inside top cap sphere S
+    if dx * dx + dy * dy + (dz - cz) ** 2 <= r_s * r_s + 1e-9:
+        return True
+
+    # Rotate x and c = [0, 0, cz] into the axisymmetric spheroid's local frame (R^T)
+    lx = rot_mat[0][0] * dx + rot_mat[1][0] * dy + rot_mat[2][0] * dz
+    ly = rot_mat[0][1] * dx + rot_mat[1][1] * dy + rot_mat[2][1] * dz
+    lz = rot_mat[0][2] * dx + rot_mat[1][2] * dy + rot_mat[2][2] * dz
+
+    # Fast check: inside ellipsoid E
+    if (lx / r) ** 2 + (ly / r) ** 2 + (lz / r_z) ** 2 <= 1.0 + 1e-9:
+        return True
+
+    cx = rot_mat[2][0] * cz
+    cy = rot_mat[2][1] * cz
+    cz_loc = rot_mat[2][2] * cz
+
+    # Convex 1D objective over lam in [0, 1]
+    def margin(lam: float) -> float:
+        if lam >= 1.0 - 1e-9:
+            return math.sqrt((lx - cx) ** 2 + (ly - cy) ** 2 + (lz - cz_loc) ** 2) - r_s
+        inv = 1.0 / (1.0 - lam)
+        px = (lx - lam * cx) * inv
+        py = (ly - lam * cy) * inv
+        pz = (lz - lam * cz_loc) * inv
+        d_spheroid = _dist_to_ellipse_2d(math.hypot(px, py), pz, r, r_z)
+        return (1.0 - lam) * d_spheroid - lam * r_s
+
+    lo, hi = 0.0, 1.0
+    inv_phi = (math.sqrt(5.0) - 1.0) * 0.5
+    c_lam = hi - inv_phi * (hi - lo)
+    d_lam = lo + inv_phi * (hi - lo)
+    fc, fd = margin(c_lam), margin(d_lam)
+    if fc <= 1e-9 or fd <= 1e-9:
+        return True
+    for _ in range(18):
+        if fc < fd:
+            hi, d_lam, fd = d_lam, c_lam, fc
+            c_lam = hi - inv_phi * (hi - lo)
+            fc = margin(c_lam)
+            if fc <= 1e-9:
+                return True
+        else:
+            lo, c_lam, fc = c_lam, d_lam, fd
+            d_lam = lo + inv_phi * (hi - lo)
+            fd = margin(d_lam)
+            if fd <= 1e-9:
+                return True
+    return min(fc, fd) <= 1e-9
+
+
+def belly_lowest_point(
+    pos: list[float], d: float, len_scale: float, rot_mat: list[list[float]]
+) -> list[float]:
+    """Exact global minimum-Z point on the lower ellipsoid surface of `teardrop_expansion_belly`."""
+    r = d / 2.0
+    M = [
+        [rot_mat[i][0] * r, rot_mat[i][1] * r, rot_mat[i][2] * r * len_scale]
+        for i in range(3)
+    ]
+    # Support point in direction u = (0, 0, -1): pos + M * (M^T u) / ||M^T u||
+    mtu = [-M[2][0], -M[2][1], -M[2][2]]
+    nrm = math.sqrt(sum(v * v for v in mtu))
+    w = [v / nrm for v in mtu]
+    return [pos[i] + sum(M[i][j] * w[j] for j in range(3)) for i in range(3)]
 
 
 def has_straight_through_line_of_sight(
@@ -1019,8 +1192,22 @@ def evaluate_maze_config(
                 shell_margin = signed_dist_inside_round_rect(px, py, sz, rnd) - r
                 min_outer_wall = min(min_outer_wall, shell_margin)
 
-    # Include expansion bellies in cavity floor, bottom base, and outer shell boundary checks
-    for _, pos, b_d, b_ls, b_rm in bellies:
+    # Include expansion bellies in drainage, cavity floor, bottom base, and outer shell checks
+    for b_ch, pos, b_d, b_ls, b_rm in bellies:
+        low_pt = belly_lowest_point(pos, b_d, b_ls, b_rm)
+        drains_cleanly = dist_to_bot_plenum(low_pt, plenum_d) <= 1e-6
+        if not drains_cleanly and 0 <= b_ch < len(channels):
+            ch_pts = channels[b_ch]
+            drains_cleanly = any(
+                point_in_teardrop_segment(low_pt, ch_pts[s], ch_pts[s + 1], tube_d / 2.0)
+                for s in range(len(ch_pts) - 1)
+            )
+        if not drains_cleanly:
+            ch_label = names[b_ch] if b_ch < len(names) else f"Ch{b_ch}"
+            failures.append(
+                f"{ch_label} expansion belly forms a condensate trap at "
+                f"({low_pt[0]:.2f}, {low_pt[1]:.2f}, {low_pt[2]:.2f}) mm below and outside its tube sweep"
+            )
         top_z = pos[2] + belly_support(b_d, b_ls, b_rm, 0.0, 0.0, 1.0)
         bot_z = pos[2] - belly_support(b_d, b_ls, b_rm, 0.0, 0.0, -1.0)
         min_floor_gap = min(min_floor_gap, maze_h - top_z)
