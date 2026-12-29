@@ -20,6 +20,11 @@ maze_fn = $preview ? 18  : 28;
 // "print_hatch" : Hatch only (laid flat on Z=0 build plate)
 render_mode          = "auto";
 
+// --- Handedness ---
+// "left"  : Squared-off corner at (+X, +Y), XIAO hatch on +X side (default)
+// "right" : Mirrors the entire assembly across X=0 (squared-off corner at (-X, +Y))
+handedness           = "left"; // ["left", "right"]
+
 // Faceted interior acoustic diffusion walls
 enable_inner_facets  = true;
 inner_facet_amp      = 1.25; // Normal vertex jitter (+/- mm) for diffusing high-freq reflections

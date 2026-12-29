@@ -48,9 +48,13 @@ gh release download latest -p '*.uf2' --clobber && cp stenoask-xiao-nrf52840-sen
 ### Exporting Printable STL
 
 ```bash
-openscad --backend=Manifold -o hardware/stenoask.stl hardware/stenoask.scad
+# Left-handed (default)
+openscad --backend=Manifold --export-format=binstl -D 'handedness="left"' -o hardware/stenoask-left.stl hardware/stenoask.scad
+
+# Right-handed (mirrored)
+openscad --backend=Manifold --export-format=binstl -D 'handedness="right"' -o hardware/stenoask-right.stl hardware/stenoask.scad
 ```
-*(Outputs 2 disconnected watertight shells—main body and hatch cover—ready to **Split to Objects** in PrusaSlicer / Bambu Studio / OrcaSlicer.)*
+*(Outputs 2 disconnected watertight shells—main body and hatch cover—ready to **Split to Objects** in PrusaSlicer / Bambu Studio / OrcaSlicer. Changes under `hardware/` also build both binary STLs automatically via `.github/workflows/build-hardware.yml`.)*
 
 ## Hardware
 
