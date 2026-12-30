@@ -16,7 +16,7 @@ A DIY wired stenomask-style microphone built around the **Seeed Studio XIAO nRF5
 
 ### Building & Flashing (CI)
 
-Merges to `main` automatically build `stenoask-xiao-nrf52840-sense.uf2` in GitHub Actions (`.github/workflows/build-firmware.yml`) and publish it to the [`latest` GitHub Release](https://github.com/sfcgeorge/stenoask/releases/latest) — no local Zephyr SDK install required.
+Merges to `main` automatically build `stenoask-xiao-nrf52840-sense.uf2` in GitHub Actions (`.github/workflows/ci.yml`) and publish it to the [`latest` GitHub Release](https://github.com/sfcgeorge/stenoask/releases/latest) — no local Zephyr SDK install required.
 
 To flash on macOS, double-tap the XIAO reset button so it mounts at `/Volumes/XIAO-SENSE`, then download `stenoask-xiao-nrf52840-sense.uf2` from the latest release (or via CLI) and copy it onto the drive:
 
@@ -43,16 +43,21 @@ gh release download latest -p '*.uf2' --clobber && cp stenoask-xiao-nrf52840-sen
   - `hardware/params.scad` — Central dimensions, tolerances, inner facet toggle, and `M2.5` / `M3` heat-set insert presets.
   - `hardware/breath_maze.scad` — Self-supporting `45°` teardrop-roofed 4-channel broadband labyrinth, expansion bellies, and quarter-wave stub.
   - `hardware/xiao_mount.scad` — External dry pocket, ePTFE/foam-gasket mic port, heat-set insert bosses, and flush screw-on hatch lid.
-  - `hardware/tests/check_maze.py` — Automated geometric, acoustic tuning, wall-clearance, and Manifold binary-STL mesh verification suite (runs in CI via `.github/workflows/check-hardware.yml`).
+  - `hardware/tests/check_maze.py` — Automated geometric, acoustic tuning, wall-clearance, and Manifold binary-STL mesh verification suite (runs in CI via `.github/workflows/ci.yml`).
   - `hardware/mockups/` — Early acoustic labyrinth geometry explorations.
 
 ### Exporting & Verifying Printable STL
 
 ```bash
 python3 hardware/tests/check_maze.py
-openscad --backend=Manifold -o hardware/stenoask.stl hardware/stenoask.scad
+
+# Left-handed (default)
+openscad --backend=Manifold --export-format=binstl -D 'handedness="left"' -o hardware/stenoask-left.stl hardware/stenoask.scad
+
+# Right-handed (mirrored)
+openscad --backend=Manifold --export-format=binstl -D 'handedness="right"' -o hardware/stenoask-right.stl hardware/stenoask.scad
 ```
-*(Outputs 2 disconnected watertight shells—main body and hatch cover—ready to **Split to Objects** in PrusaSlicer / Bambu Studio / OrcaSlicer.)*
+*(Outputs 2 disconnected watertight shells — main body and hatch cover — ready to **Split to Objects** in PrusaSlicer / Bambu Studio / OrcaSlicer. Changes under `hardware/` automatically render and verify both binary STLs in `.github/workflows/ci.yml`, and merges to `main` publish them to the [`latest` GitHub Release](https://github.com/sfcgeorge/stenoask/releases/latest).)*
 
 ## Hardware
 

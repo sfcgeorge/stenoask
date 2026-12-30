@@ -1,0 +1,314 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "firmware/**"
+      - "hardware/**"
+      - ".github/workflows/ci.yml"
+  pull_request:
+    paths:
+      - "firmware/**"
+      - "hardware/**"
+      - ".github/workflows/ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      firmware: ${{ steps.filter.outputs.firmware }}
+      hardware: ${{ steps.filter.outputs.hardware }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Detect changed components
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          firmware=false
+          hardware=false
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            firmware=true
+            hardware=true
+          else
+            if [ "$EVENT_NAME" = "pull_request" ]; then
+              changed=$(git diff --name-only "origin/${BASE_REF}...HEAD")
+            elif git rev-parse -q --verify refs/tags/latest >/dev/null; then
+              changed=$(git diff --name-only "refs/tags/latest" "$GITHUB_SHA")
+            else
+              firmware=true
+              hardware=true
+              changed=""
+            fi
+
+            if [ -n "$changed" ]; then
+              echo "Changed files:"
+              echo "$changed"
+              if echo "$changed" | grep -qx '.github/workflows/ci.yml'; then
+                firmware=true
+                hardware=true
+              else
+                if echo "$changed" | grep -q '^firmware/'; then
+                  firmware=true
+                fi
+                if echo "$changed" | grep -q '^hardware/'; then
+                  hardware=true
+                fi
+              fi
+            fi
+          fi
+
+          echo "firmware=${firmware}" >> "$GITHUB_OUTPUT"
+          echo "hardware=${hardware}" >> "$GITHUB_OUTPUT"
+          echo "Selected jobs -> firmware=${firmware}, hardware=${hardware}"
+
+  firmware:
+    needs: changes
+    if: needs.changes.outputs.firmware == 'true'
+    runs-on: ubuntu-latest
+    env:
+      ZEPHYR_TOOLCHAIN_VARIANT: zephyr
+      ZEPHYR_SDK_INSTALL_DIR: /tmp/zephyr-sdk
+      VENV_DIR: /tmp/zephyr-venv
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          path: workspace/stenoask
+
+      - name: Install host build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            device-tree-compiler \
+            ninja-build \
+            ccache
+
+      - name: Set up Python
+        id: setup-python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Cache west workspace
+        id: cache-west
+        uses: actions/cache@v6
+        with:
+          path: |
+            workspace/.west
+            workspace/zephyr
+            workspace/modules
+          key: west-v1-${{ hashFiles('workspace/stenoask/firmware/west.yml') }}
+
+      - name: Cache Python venv
+        id: cache-venv
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.VENV_DIR }}
+          key: venv-v1-${{ steps.setup-python.outputs.python-version }}-${{ hashFiles('workspace/stenoask/firmware/west.yml') }}
+
+      - name: Bootstrap west
+        if: steps.cache-venv.outputs.cache-hit != 'true'
+        run: |
+          python3 -m venv "$VENV_DIR"
+          "$VENV_DIR/bin/pip" install --upgrade pip west
+
+      - name: Fetch Zephyr and allowlisted modules
+        if: steps.cache-west.outputs.cache-hit != 'true'
+        working-directory: workspace
+        run: |
+          "$VENV_DIR/bin/west" init -l --mf firmware/west.yml stenoask
+          "$VENV_DIR/bin/west" update --narrow -o=--depth=1
+
+      - name: Install Zephyr Python requirements
+        if: steps.cache-venv.outputs.cache-hit != 'true'
+        run: |
+          "$VENV_DIR/bin/pip" install -r workspace/zephyr/scripts/requirements-base.txt
+
+      - name: Cache ARM Zephyr SDK
+        id: cache-sdk
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.ZEPHYR_SDK_INSTALL_DIR }}
+          key: sdk-v1-arm-${{ hashFiles('workspace/zephyr/SDK_VERSION') }}
+
+      - name: Install ARM-only Zephyr SDK
+        if: steps.cache-sdk.outputs.cache-hit != 'true'
+        working-directory: workspace
+        run: |
+          "$VENV_DIR/bin/west" sdk install \
+            -d "$ZEPHYR_SDK_INSTALL_DIR" \
+            -t arm-zephyr-eabi \
+            -H \
+            --personal-access-token "${{ secrets.GITHUB_TOKEN }}"
+
+      - name: Cache ccache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ccache
+          key: ccache-v1-${{ hashFiles('workspace/stenoask/firmware/west.yml') }}-${{ github.sha }}
+          restore-keys: |
+            ccache-v1-${{ hashFiles('workspace/stenoask/firmware/west.yml') }}-
+
+      - name: Build UF2 for XIAO nRF52840 Sense
+        working-directory: workspace
+        run: |
+          export PATH="$VENV_DIR/bin:$PATH"
+          west build -p always -b xiao_ble/nrf52840/sense stenoask/firmware
+          test -f build/zephyr/zephyr.uf2
+          cp build/zephyr/zephyr.uf2 stenoask-xiao-nrf52840-sense.uf2
+          ls -lh stenoask-xiao-nrf52840-sense.uf2
+
+      - name: Upload UF2 artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: stenoask-xiao-nrf52840-sense
+          path: workspace/stenoask-xiao-nrf52840-sense.uf2
+          if-no-files-found: error
+
+  hardware:
+    needs: changes
+    if: needs.changes.outputs.hardware == 'true'
+    runs-on: ubuntu-latest
+    env:
+      BOSL2_REF: e3d33174a6c971cccd78fd3d7913c18387b89a43
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Cache BOSL2 library
+        id: cache-bosl2
+        uses: actions/cache@v6
+        with:
+          path: ~/.local/share/OpenSCAD/libraries/BOSL2
+          key: bosl2-${{ env.BOSL2_REF }}
+
+      - name: Fetch BOSL2 library
+        if: steps.cache-bosl2.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/.local/share/OpenSCAD/libraries/BOSL2
+          git -C ~/.local/share/OpenSCAD/libraries/BOSL2 init -q
+          git -C ~/.local/share/OpenSCAD/libraries/BOSL2 fetch --depth=1 \
+            https://github.com/BelfrySCAD/BOSL2.git "$BOSL2_REF"
+          git -C ~/.local/share/OpenSCAD/libraries/BOSL2 checkout -q FETCH_HEAD
+
+      - name: Pull OpenSCAD nightly (Manifold backend)
+        run: |
+          docker pull openscad/openscad:dev
+          sudo tee /usr/local/bin/openscad >/dev/null <<'EOF'
+          #!/usr/bin/env bash
+          exec docker run --rm \
+            -u "$(id -u):$(id -g)" \
+            -e HOME=/tmp \
+            -v "${GITHUB_WORKSPACE}:${GITHUB_WORKSPACE}" \
+            -v /tmp:/tmp \
+            -v "${HOME}/.local/share/OpenSCAD/libraries:/openscad_libs:ro" \
+            -w "${PWD}" \
+            -e OPENSCADPATH="${GITHUB_WORKSPACE}/hardware:/openscad_libs" \
+            openscad/openscad:dev openscad "$@"
+          EOF
+          sudo chmod +x /usr/local/bin/openscad
+          openscad --version
+
+      - name: Render left-handed and right-handed binary STLs
+        run: |
+          mkdir -p dist
+          for hand in left right; do
+            echo "Rendering ${hand}-handed binary STL..."
+            openscad \
+              --backend=Manifold \
+              --export-format=binstl \
+              -D 'render_mode="render_printable"' \
+              -D "handedness=\"${hand}\"" \
+              -o "dist/stenoask-${hand}.stl" \
+              hardware/stenoask.scad
+          done
+          ls -lh dist/
+
+      - name: Run acoustic maze & Manifold STL verification suite
+        run: |
+          python3 hardware/tests/check_maze.py \
+            --stl dist/stenoask-left.stl \
+            --stl dist/stenoask-right.stl
+
+      - name: Upload STL artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: stenoask-stl
+          path: dist/stenoask-*.stl
+          if-no-files-found: error
+
+  release:
+    needs: [firmware, hardware]
+    if: >-
+      always() &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      !contains(needs.*.result, 'failure') &&
+      !contains(needs.*.result, 'cancelled') &&
+      contains(needs.*.result, 'success')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download UF2 artifact
+        if: needs.firmware.result == 'success'
+        uses: actions/download-artifact@v8
+        with:
+          name: stenoask-xiao-nrf52840-sense
+          path: release-assets
+
+      - name: Download STL artifacts
+        if: needs.hardware.result == 'success'
+        uses: actions/download-artifact@v8
+        with:
+          name: stenoask-stl
+          path: release-assets
+
+      - name: Publish latest release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          shopt -s nullglob
+          ASSETS=(release-assets/*)
+          if [ "${#ASSETS[@]}" -eq 0 ]; then
+            echo "No release assets found" >&2
+            exit 1
+          fi
+          NOTES="Built from \`main\` (${GITHUB_SHA::7})."
+          if gh release view latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh api -X PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/latest" -f sha="$GITHUB_SHA" -F force=true
+            gh release upload latest "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit latest --repo "$GITHUB_REPOSITORY" --notes "$NOTES"
+          else
+            gh release create latest "${ASSETS[@]}" \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "Latest (main)" \
+              --notes "$NOTES"
+          fi

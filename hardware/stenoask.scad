@@ -90,58 +90,69 @@ module stenoask_printable_body() {
     }
 }
 
+assert(handedness == "left" || handedness == "right",
+       "handedness must be \"left\" or \"right\"");
+
 effective_mode = (render_mode == "auto")
     ? ($preview ? "preview_xray" : "render_printable")
     : render_mode;
 
-if (effective_mode == "render_printable") {
-    stenoask_printable_body();
-    xiao_hatch_lid_solid(in_place = true);
-
-} else if (effective_mode == "print_body") {
-    stenoask_printable_body();
-
-} else if (effective_mode == "print_hatch") {
-    xiao_hatch_lid_solid(in_place = false);
-
-} else if (effective_mode == "cutaway_usb") {
-    // Slices right down X = xiao_center_x (+11 mm) to inspect the XIAO pocket, stepped mic gasket cup,
-    // solid inner barrier wall, and full-height vertical USB-C tunnel exiting out Z = 0!
-    difference() {
-        union() {
-            color("#5c677d") stenoask_printable_body();
-            color("#adb5bd") xiao_hatch_lid_solid(in_place = true);
-        }
-        translate([xiao_center_x + 100, 0, total_h / 2])
-            cuboid([200, 200, total_h + 10]);
-    }
-    if ($preview) xiao_reference_visual();
-
-} else if (effective_mode == "cutaway_y") {
-    difference() {
-        union() {
-            color("#5c677d") stenoask_printable_body();
-            color("#adb5bd") xiao_hatch_lid_solid(in_place = true);
-        }
-        translate([0, -50, total_h / 2])
-            cuboid([200, 100, total_h + 10]);
-    }
-    if ($preview) xiao_reference_visual();
-
-} else if (effective_mode == "cutaway_z") {
-    difference() {
-        color("#5c677d") stenoask_printable_body();
-        up(19.0 + total_h / 2)
-            cuboid([200, 200, total_h]);
-    }
-
-} else {
-    // F5 Preview ("preview_xray")
-    %stenoask_printable_body();
-    color([0.45, 0.72, 1.0, 0.22])
-        vnf_polyhedron(stenoask_voice_cavity_vnf());
-    breath_maze_negative(colorize = true);
-    xiao_reference_visual();
-    color([0.85, 0.88, 0.92, 0.45])
+module stenoask_assembly() {
+    if (effective_mode == "render_printable") {
+        stenoask_printable_body();
         xiao_hatch_lid_solid(in_place = true);
+
+    } else if (effective_mode == "print_body") {
+        stenoask_printable_body();
+
+    } else if (effective_mode == "print_hatch") {
+        xiao_hatch_lid_solid(in_place = false);
+
+    } else if (effective_mode == "cutaway_usb") {
+        // Slices right down X = xiao_center_x (+11 mm, or -11 mm when mirrored) to inspect the
+        // XIAO pocket, stepped mic gasket cup, solid inner barrier wall, and vertical USB-C tunnel!
+        difference() {
+            union() {
+                color("#5c677d") stenoask_printable_body();
+                color("#adb5bd") xiao_hatch_lid_solid(in_place = true);
+            }
+            translate([xiao_center_x + 100, 0, total_h / 2])
+                cuboid([200, 200, total_h + 10]);
+        }
+        if ($preview) xiao_reference_visual();
+
+    } else if (effective_mode == "cutaway_y") {
+        difference() {
+            union() {
+                color("#5c677d") stenoask_printable_body();
+                color("#adb5bd") xiao_hatch_lid_solid(in_place = true);
+            }
+            translate([0, -50, total_h / 2])
+                cuboid([200, 100, total_h + 10]);
+        }
+        if ($preview) xiao_reference_visual();
+
+    } else if (effective_mode == "cutaway_z") {
+        difference() {
+            color("#5c677d") stenoask_printable_body();
+            up(19.0 + total_h / 2)
+                cuboid([200, 200, total_h]);
+        }
+
+    } else {
+        // F5 Preview ("preview_xray")
+        %stenoask_printable_body();
+        color([0.45, 0.72, 1.0, 0.22])
+            vnf_polyhedron(stenoask_voice_cavity_vnf());
+        breath_maze_negative(colorize = true);
+        xiao_reference_visual();
+        color([0.85, 0.88, 0.92, 0.45])
+            xiao_hatch_lid_solid(in_place = true);
+    }
+}
+
+if (handedness == "right") {
+    mirror([1, 0, 0]) stenoask_assembly();
+} else {
+    stenoask_assembly();
 }

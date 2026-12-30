@@ -920,6 +920,8 @@ def audit_binary_stl(stl_path: Path) -> dict[str, Any]:
     if len(raw) < 84:
         raise RuntimeError(f"STL file too small ({len(raw)} bytes)")
     n_tris = struct.unpack_from("<I", raw, 80)[0]
+    if n_tris == 0:
+        raise RuntimeError(f"Binary STL contains zero triangles: {stl_path.name}")
     expected_len = 84 + n_tris * 50
     if len(raw) != expected_len:
         raise RuntimeError(f"Corrupt binary STL length ({len(raw)} != {expected_len})")
@@ -1081,7 +1083,9 @@ def audit_binary_stl(stl_path: Path) -> dict[str, Any]:
 
 
 def evaluate_maze_config(
-    cfg: dict[str, Any], stl_stats: dict[str, Any] | None = None, stl_build_error: str | None = None
+    cfg: dict[str, Any],
+    stl_audits: list[tuple[str, dict[str, Any]]] | None = None,
+    stl_errors: list[str] | None = None,
 ) -> tuple[bool, str]:
     failures: list[str] = []
     notes: list[str] = []
@@ -1426,23 +1430,24 @@ def evaluate_maze_config(
                 )
 
     # 5. Full Manifold Binary STL Audit results
-    if stl_build_error:
-        failures.append(stl_build_error)
-    elif stl_stats is not None:
+    if stl_errors:
+        failures.extend(stl_errors)
+    for label, stl_stats in stl_audits or []:
+        prefix = f"[{label}] " if stl_audits and len(stl_audits) > 1 else ""
         if stl_stats["non_manifold_edges"] != 0 or stl_stats["winding_errors"] != 0:
             failures.append(
-                f"Mesh is not watertight manifold: {stl_stats['non_manifold_edges']} non-manifold edges, "
+                f"{prefix}Mesh is not watertight manifold: {stl_stats['non_manifold_edges']} non-manifold edges, "
                 f"{stl_stats['winding_errors']} winding errors"
             )
         if stl_stats["shell_count"] != 2:
             failures.append(
-                f"Expected exact 2 disconnected shells (Body + Hatch), found {stl_stats['shell_count']} "
+                f"{prefix}Expected exact 2 disconnected shells (Body + Hatch), found {stl_stats['shell_count']} "
                 f"(vertices per shell: {stl_stats['shell_vertex_counts']})"
             )
         gap = stl_stats["min_body_hatch_gap_mm"]
         if gap is not None and gap < MIN_HATCH_SLICER_GAP_MM:
             failures.append(
-                f"Body-to-Hatch slicer separation gap {gap:.3f} mm < {MIN_HATCH_SLICER_GAP_MM:.3f} mm"
+                f"{prefix}Body-to-Hatch slicer separation gap {gap:.3f} mm < {MIN_HATCH_SLICER_GAP_MM:.3f} mm"
             )
 
     # --- Build Human & Markdown Summary Report ---
@@ -1480,28 +1485,31 @@ def evaluate_maze_config(
         ok = "OK" if gap >= MIN_CROSS_CHANNEL_WALL_MM else "**FAIL**"
         lines.append(f"| {n1} | {n2} | `{where}` | `{gap:.2f}` | `>= {MIN_CROSS_CHANNEL_WALL_MM:.2f}` | {ok} |")
 
-    if stl_stats is not None:
+    if stl_audits:
         lines.append("\n### Manifold F6 Binary-STL Mesh Audit\n")
-        body_vol = stl_stats["shell_volumes_cm3"][0] if stl_stats["shell_volumes_cm3"] else 0.0
-        hatch_vol = stl_stats["shell_volumes_cm3"][1] if len(stl_stats["shell_volumes_cm3"]) > 1 else 0.0
-        # Estimate PETG weight (~1.27 g/cm^3; typical 4-5 perimeters + 20% gyroid averages ~55% effective solid density)
-        est_petg_g = (body_vol + hatch_vol) * 1.27 * 0.55
-        est_solid_g = (body_vol + hatch_vol) * 1.27
-        lines.append(
-            f"- **Topology:** `{stl_stats['triangles']}` triangles, `{stl_stats['vertices']}` vertices, "
-            f"`{stl_stats['non_manifold_edges']}` non-manifold edges, `{stl_stats['shell_count']}` shells "
-            f"(`{stl_stats['shell_vertex_counts']}` vertices)"
-        )
-        gap = stl_stats["min_body_hatch_gap_mm"]
-        gap_str = f"`{gap:.3f} mm`" if gap is not None else "`N/A` (fewer than 2 shells)"
-        lines.append(
-            f"- **Slicer Body-to-Hatch separation:** {gap_str} "
-            f"(min `{MIN_HATCH_SLICER_GAP_MM:.2f} mm`)"
-        )
-        lines.append(
-            f"- **Enclosed plastic volume:** `{body_vol:.1f} cm³` body + `{hatch_vol:.1f} cm³` hatch "
-            f"(~`{est_petg_g:.0f} g` printed w/ perimeters+20% infill, `{est_solid_g:.0f} g` at 100% solid)"
-        )
+        for label, stl_stats in stl_audits:
+            if len(stl_audits) > 1:
+                lines.append(f"#### `{label}`\n")
+            body_vol = stl_stats["shell_volumes_cm3"][0] if stl_stats["shell_volumes_cm3"] else 0.0
+            hatch_vol = stl_stats["shell_volumes_cm3"][1] if len(stl_stats["shell_volumes_cm3"]) > 1 else 0.0
+            # Estimate PETG weight (~1.27 g/cm^3; typical 4-5 perimeters + 20% gyroid averages ~55% effective solid density)
+            est_petg_g = (body_vol + hatch_vol) * 1.27 * 0.55
+            est_solid_g = (body_vol + hatch_vol) * 1.27
+            lines.append(
+                f"- **Topology:** `{stl_stats['triangles']}` triangles, `{stl_stats['vertices']}` vertices, "
+                f"`{stl_stats['non_manifold_edges']}` non-manifold edges, `{stl_stats['shell_count']}` shells "
+                f"(`{stl_stats['shell_vertex_counts']}` vertices)"
+            )
+            gap = stl_stats["min_body_hatch_gap_mm"]
+            gap_str = f"`{gap:.3f} mm`" if gap is not None else "`N/A` (fewer than 2 shells)"
+            lines.append(
+                f"- **Slicer Body-to-Hatch separation:** {gap_str} "
+                f"(min `{MIN_HATCH_SLICER_GAP_MM:.2f} mm`)"
+            )
+            lines.append(
+                f"- **Enclosed plastic volume:** `{body_vol:.1f} cm³` body + `{hatch_vol:.1f} cm³` hatch "
+                f"(~`{est_petg_g:.0f} g` printed w/ perimeters+20% infill, `{est_solid_g:.0f} g` at 100% solid)"
+            )
 
     if failures:
         lines.append("\n### Failures\n")
@@ -1512,37 +1520,55 @@ def evaluate_maze_config(
     return (len(failures) == 0), report
 
 
-def run_checks(openscad_bin: str, hardware_dir: Path, skip_stl: bool = False) -> tuple[bool, str]:
+def run_checks(
+    openscad_bin: str,
+    hardware_dir: Path,
+    skip_stl: bool = False,
+    stl_paths: list[Path] | None = None,
+) -> tuple[bool, str]:
     cfg = probe_scad_parameters(openscad_bin, hardware_dir)
-    stl_stats: dict[str, Any] | None = None
-    stl_build_error: str | None = None
+    stl_audits: list[tuple[str, dict[str, Any]]] = []
+    stl_errors: list[str] = []
     if not skip_stl:
-        with tempfile.TemporaryDirectory() as tmp:
-            stl_out = Path(tmp) / "stenoask_audit.stl"
-            scad_main = hardware_dir / "stenoask.scad"
-            proc = subprocess.run(
-                [
-                    openscad_bin,
-                    "--backend=Manifold",
-                    "--export-format=binstl",
-                    "-o",
-                    str(stl_out),
-                    str(scad_main),
-                ],
-                env=build_openscad_env(hardware_dir),
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            if proc.returncode != 0 or not stl_out.exists():
-                stl_build_error = (
-                    f"OpenSCAD Manifold STL build failed (exit {proc.returncode}):\n"
-                    f"{(proc.stdout or '')}\n{(proc.stderr or '')}"
+        if stl_paths:
+            for stl_path in stl_paths:
+                if not stl_path.is_file():
+                    stl_errors.append(f"Pre-rendered STL file not found: {stl_path}")
+                    continue
+                try:
+                    stl_audits.append((stl_path.name, audit_binary_stl(stl_path)))
+                except RuntimeError as exc:
+                    stl_errors.append(f"[{stl_path.name}] {exc}")
+        else:
+            with tempfile.TemporaryDirectory() as tmp:
+                stl_out = Path(tmp) / "stenoask_audit.stl"
+                scad_main = hardware_dir / "stenoask.scad"
+                proc = subprocess.run(
+                    [
+                        openscad_bin,
+                        "--backend=Manifold",
+                        "--export-format=binstl",
+                        "-o",
+                        str(stl_out),
+                        str(scad_main),
+                    ],
+                    env=build_openscad_env(hardware_dir),
+                    capture_output=True,
+                    text=True,
+                    check=False,
                 )
-            else:
-                stl_stats = audit_binary_stl(stl_out)
+                if proc.returncode != 0 or not stl_out.exists():
+                    stl_errors.append(
+                        f"OpenSCAD Manifold STL build failed (exit {proc.returncode}):\n"
+                        f"{(proc.stdout or '')}\n{(proc.stderr or '')}"
+                    )
+                else:
+                    try:
+                        stl_audits.append((stl_out.name, audit_binary_stl(stl_out)))
+                    except RuntimeError as exc:
+                        stl_errors.append(str(exc))
 
-    return evaluate_maze_config(cfg, stl_stats=stl_stats, stl_build_error=stl_build_error)
+    return evaluate_maze_config(cfg, stl_audits=stl_audits, stl_errors=stl_errors)
 
 
 def main() -> int:
@@ -1555,6 +1581,14 @@ def main() -> int:
     )
     parser.add_argument("--openscad", type=str, default=None, help="Path to OpenSCAD CLI binary")
     parser.add_argument("--skip-stl", action="store_true", help="Skip full binary STL mesh compile")
+    parser.add_argument(
+        "--stl",
+        dest="stl_paths",
+        action="append",
+        type=Path,
+        default=None,
+        help="Pre-rendered binary STL file to audit instead of compiling a temporary STL (repeatable)",
+    )
     args = parser.parse_args()
 
     openscad_bin = find_openscad(args.openscad)
@@ -1562,7 +1596,12 @@ def main() -> int:
         print("ERROR: OpenSCAD CLI binary not found (set --openscad or OPENSCAD_BIN).", file=sys.stderr)
         return 2
 
-    ok, report = run_checks(openscad_bin, args.hardware_dir.resolve(), skip_stl=args.skip_stl)
+    ok, report = run_checks(
+        openscad_bin,
+        args.hardware_dir.resolve(),
+        skip_stl=args.skip_stl,
+        stl_paths=args.stl_paths,
+    )
     print(report)
 
     summary_path = os.environ.get("GITHUB_STEP_SUMMARY")

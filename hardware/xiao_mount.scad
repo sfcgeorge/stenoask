@@ -118,7 +118,9 @@ module xiao_hatch_lid_geometry() {
         }
 
         // Thin 0.6 mm internal blind light-pipe dimple cut into BACK face over XIAO's RGB LED
-        translate([-4.5, -hatch_lid_t - 0.1, 6.5])
+        // (Flip X sign when mirrored for right-handed use since the physical XIAO PCB is not mirrored)
+        led_x = (handedness == "right") ? 4.5 : -4.5;
+        translate([led_x, -hatch_lid_t - 0.1, 6.5])
             ycyl(d = 3.5, h = (hatch_lid_t - 0.6) + 0.1, anchor = FRONT);
     }
 }
