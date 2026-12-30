@@ -2,7 +2,7 @@
 """
 Stenoask Hardware & Acoustic Breath-Maze Verification Suite.
 
-Validates `hardware/*.scad` against geometric, printability, acoustic-tuning,
+Validates `enclosure/*.scad` against geometric, printability, acoustic-tuning,
 and watertight 3D mesh invariants:
   1. Airflow cross-section & 100% monotonic gravity condensation drainage.
   2. Zero straight-through acoustic line-of-sight.
@@ -199,7 +199,7 @@ def dist_seg_seg_3d(
 
 def teardrop_support(r: float, ux: float, uy: float, uz: float) -> float:
     """
-    Exact support function of `teardrop_node(d = 2*r)` from `hardware/breath_maze.scad`:
+    Exact support function of `teardrop_node(d = 2*r)` from `enclosure/breath_maze.scad`:
       hull() {
           sphere(r = r);
           up(r * 0.4142) zcyl(h = r, r1 = r, r2 = 0.25, anchor = BOTTOM);
@@ -1577,7 +1577,7 @@ def main() -> int:
         "--hardware-dir",
         type=Path,
         default=Path(__file__).resolve().parents[1],
-        help="Path to hardware/ directory containing stenoask.scad",
+        help="Path to enclosure/ directory containing stenoask.scad",
     )
     parser.add_argument("--openscad", type=str, default=None, help="Path to OpenSCAD CLI binary")
     parser.add_argument("--skip-stl", action="store_true", help="Skip full binary STL mesh compile")

@@ -5,12 +5,12 @@ on:
     branches: [main]
     paths:
       - "firmware/**"
-      - "hardware/**"
+      - "enclosure/**"
       - ".github/workflows/ci.yml"
   pull_request:
     paths:
       - "firmware/**"
-      - "hardware/**"
+      - "enclosure/**"
       - ".github/workflows/ci.yml"
   workflow_dispatch:
 
@@ -26,7 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       firmware: ${{ steps.filter.outputs.firmware }}
-      hardware: ${{ steps.filter.outputs.hardware }}
+      enclosure: ${{ steps.filter.outputs.enclosure }}
 
     steps:
       - name: Checkout repository
@@ -42,11 +42,11 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: |
           firmware=false
-          hardware=false
+          enclosure=false
 
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             firmware=true
-            hardware=true
+            enclosure=true
           else
             if [ "$EVENT_NAME" = "pull_request" ]; then
               changed=$(git diff --name-only "origin/${BASE_REF}...HEAD")
@@ -54,7 +54,7 @@ jobs:
               changed=$(git diff --name-only "refs/tags/latest" "$GITHUB_SHA")
             else
               firmware=true
-              hardware=true
+              enclosure=true
               changed=""
             fi
 
@@ -63,21 +63,21 @@ jobs:
               echo "$changed"
               if echo "$changed" | grep -qx '.github/workflows/ci.yml'; then
                 firmware=true
-                hardware=true
+                enclosure=true
               else
                 if echo "$changed" | grep -q '^firmware/'; then
                   firmware=true
                 fi
-                if echo "$changed" | grep -q '^hardware/'; then
-                  hardware=true
+                if echo "$changed" | grep -q '^enclosure/'; then
+                  enclosure=true
                 fi
               fi
             fi
           fi
 
           echo "firmware=${firmware}" >> "$GITHUB_OUTPUT"
-          echo "hardware=${hardware}" >> "$GITHUB_OUTPUT"
-          echo "Selected jobs -> firmware=${firmware}, hardware=${hardware}"
+          echo "enclosure=${enclosure}" >> "$GITHUB_OUTPUT"
+          echo "Selected jobs -> firmware=${firmware}, enclosure=${enclosure}"
 
   firmware:
     needs: changes
@@ -184,9 +184,9 @@ jobs:
           path: workspace/stenoask-xiao-nrf52840-sense.uf2
           if-no-files-found: error
 
-  hardware:
+  enclosure:
     needs: changes
-    if: needs.changes.outputs.hardware == 'true'
+    if: needs.changes.outputs.enclosure == 'true'
     runs-on: ubuntu-latest
     env:
       BOSL2_REF: e3d33174a6c971cccd78fd3d7913c18387b89a43
@@ -228,7 +228,7 @@ jobs:
             -v /tmp:/tmp \
             -v "${HOME}/.local/share/OpenSCAD/libraries:/openscad_libs:ro" \
             -w "${PWD}" \
-            -e OPENSCADPATH="${GITHUB_WORKSPACE}/hardware:/openscad_libs" \
+            -e OPENSCADPATH="${GITHUB_WORKSPACE}/enclosure:/openscad_libs" \
             openscad/openscad:dev openscad "$@"
           EOF
           sudo chmod +x /usr/local/bin/openscad
@@ -245,13 +245,13 @@ jobs:
               -D 'render_mode="render_printable"' \
               -D "handedness=\"${hand}\"" \
               -o "dist/stenoask-${hand}.stl" \
-              hardware/stenoask.scad
+              enclosure/stenoask.scad
           done
           ls -lh dist/
 
       - name: Run acoustic maze & Manifold STL verification suite
         run: |
-          python3 hardware/tests/check_maze.py \
+          python3 enclosure/tests/check_maze.py \
             --stl dist/stenoask-left.stl \
             --stl dist/stenoask-right.stl
 
@@ -263,7 +263,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: [firmware, hardware]
+    needs: [firmware, enclosure]
     if: >-
       always() &&
       github.event_name == 'push' &&
@@ -284,7 +284,7 @@ jobs:
           path: release-assets
 
       - name: Download STL artifacts
-        if: needs.hardware.result == 'success'
+        if: needs.enclosure.result == 'success'
         uses: actions/download-artifact@v8
         with:
           name: stenoask-stl

@@ -38,26 +38,26 @@ gh release download latest -p '*.uf2' --clobber && cp stenoask-xiao-nrf52840-sen
 ## Project Structure
 
 - `firmware/` — Zephyr RTOS firmware for XIAO nRF52840 Sense (composite USB Audio + HID Keyboard).
-- `hardware/` — Parametric **OpenSCAD + BOSL2** enclosure CAD:
-  - `hardware/stenoask.scad` — Main assembly: **F5 Preview** shows translucent X-ray shell + colored maze + XIAO MCU; **F6 Render** automatically switches to `$fa = 1, $fs = 1`, subtracts the maze/cavity, hides the MCU, and outputs the solid body + non-touching hatch lid ready to "Split to Objects" in your slicer.
-  - `hardware/params.scad` — Central dimensions, tolerances, inner facet toggle, and `M2.5` / `M3` heat-set insert presets.
-  - `hardware/breath_maze.scad` — Self-supporting `45°` teardrop-roofed 4-channel broadband labyrinth, expansion bellies, and quarter-wave stub.
-  - `hardware/xiao_mount.scad` — External dry pocket, ePTFE/foam-gasket mic port, heat-set insert bosses, and flush screw-on hatch lid.
-  - `hardware/tests/check_maze.py` — Automated geometric, acoustic tuning, wall-clearance, and Manifold binary-STL mesh verification suite (runs in CI via `.github/workflows/ci.yml`).
-  - `hardware/mockups/` — Early acoustic labyrinth geometry explorations.
+- `enclosure/` — Parametric **OpenSCAD + BOSL2** enclosure CAD:
+  - `enclosure/stenoask.scad` — Main assembly: **F5 Preview** shows translucent X-ray shell + colored maze + XIAO MCU; **F6 Render** automatically switches to `$fa = 1, $fs = 1`, subtracts the maze/cavity, hides the MCU, and outputs the solid body + non-touching hatch lid ready to "Split to Objects" in your slicer.
+  - `enclosure/params.scad` — Central dimensions, tolerances, inner facet toggle, and `M2.5` / `M3` heat-set insert presets.
+  - `enclosure/breath_maze.scad` — Self-supporting `45°` teardrop-roofed 4-channel broadband labyrinth, expansion bellies, and quarter-wave stub.
+  - `enclosure/xiao_mount.scad` — External dry pocket, ePTFE/foam-gasket mic port, heat-set insert bosses, and flush screw-on hatch lid.
+  - `enclosure/tests/check_maze.py` — Automated geometric, acoustic tuning, wall-clearance, and Manifold binary-STL mesh verification suite (runs in CI via `.github/workflows/ci.yml`).
+  - `enclosure/mockups/` — Early acoustic labyrinth geometry explorations.
 
 ### Exporting & Verifying Printable STL
 
 ```bash
-python3 hardware/tests/check_maze.py
+python3 enclosure/tests/check_maze.py
 
 # Left-handed (default)
-openscad --backend=Manifold --export-format=binstl -D 'handedness="left"' -o hardware/stenoask-left.stl hardware/stenoask.scad
+openscad --backend=Manifold --export-format=binstl -D 'handedness="left"' -o enclosure/stenoask-left.stl enclosure/stenoask.scad
 
 # Right-handed (mirrored)
-openscad --backend=Manifold --export-format=binstl -D 'handedness="right"' -o hardware/stenoask-right.stl hardware/stenoask.scad
+openscad --backend=Manifold --export-format=binstl -D 'handedness="right"' -o enclosure/stenoask-right.stl enclosure/stenoask.scad
 ```
-*(Outputs 2 disconnected watertight shells — main body and hatch cover — ready to **Split to Objects** in PrusaSlicer / Bambu Studio / OrcaSlicer. Changes under `hardware/` automatically render and verify both binary STLs in `.github/workflows/ci.yml`, and merges to `main` publish them to the [`latest` GitHub Release](https://github.com/sfcgeorge/stenoask/releases/latest).)*
+*(Outputs 2 disconnected watertight shells — main body and hatch cover — ready to **Split to Objects** in PrusaSlicer / Bambu Studio / OrcaSlicer. Changes under `enclosure/` automatically render and verify both binary STLs in `.github/workflows/ci.yml`, and merges to `main` publish them to the [`latest` GitHub Release](https://github.com/sfcgeorge/stenoask/releases/latest).)*
 
 ## Hardware
 
